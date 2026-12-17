@@ -1,0 +1,114 @@
+// What a card is: its saved configuration, and what follows from it. Pure.
+
+import type { PatchBook } from "./patches.ts";
+import { tgKey, type CardMode, type ScanOptions } from "./scan.ts";
+
+export type { CardMode };
+
+/** One talkgroup of a card, by its system's short name and number. */
+export interface CardTg {
+  system: string;
+  tg: number;
+  /** Priority scan: higher is heard first. */
+  priority: number;
+}
+
+export interface CardConfig {
+  id: string;
+  title: string;
+  mode: CardMode;
+  /** "single": exactly one. */
+  talkgroups: CardTg[];
+  /** 0 to 1. */
+  volume: number;
+  /** -1 (left) to 1 (right). */
+  pan: number;
+  /** Whether its live audio is wanted on (it starts again after a click). */
+  audioOn: boolean;
+  /** Collapsed: the live display only. Expanded: the controls and recent recordings too. */
+  collapsed: boolean;
+  /** Priority scan: go back to a call that a higher priority one interrupted. */
+  resume: boolean;
+}
+
+export const DEFAULT_PRIORITY = 5;
+export const MAX_CARDS = 24;
+
+export const keyOf = (t: CardTg) => tgKey(t.system, t.tg);
+
+export const isScan = (c: Pick<CardConfig, "mode">) => c.mode !== "single";
+
+/** A card with its settings as a new one has them. */
+export function newCard(id: string, mode: CardMode, talkgroups: CardTg[], title = ""): CardConfig {
+  return {
+    id,
+    title,
+    mode,
+    talkgroups: mode === "single" ? talkgroups.slice(0, 1) : talkgroups,
+    volume: 1,
+    pan: 0,
+    audioOn: false,
+    collapsed: true,
+    resume: true,
+  };
+}
+
+/** The scan controller's options for a card. */
+export function scanOptions(c: CardConfig): ScanOptions {
+  return { mode: c.mode, tgs: c.talkgroups.map((t) => ({ key: keyOf(t), priority: t.priority })), resume: c.resume };
+}
+
+/** The systems a card's talkgroups are in. */
+export function systemsOf(c: CardConfig): string[] {
+  return [...new Set(c.talkgroups.map((t) => t.system))];
+}
+
+/**
+ * What to ask the recorder to send a card's live audio: the recorder filters by one system and
+ * one talkgroup, or everything. One talkgroup: just it. Several in one system: that system's
+ * calls (the rest dropped here). Several systems: every call. The talkgroups are chosen here
+ * either way.
+ *
+ * A patched call is sent under one talkgroup (usually the patch's supergroup), so a one-talkgroup
+ * card whose talkgroup is in a patch standing now asks for its whole system while it stands,
+ * and picks its calls out here.
+ */
+export function listenFilter(c: CardConfig, book?: PatchBook): { system?: string; talkgroup?: number } {
+  const systems = systemsOf(c);
+  if (c.talkgroups.length === 1) {
+    const t = c.talkgroups[0];
+    return book?.has(t.system, t.tg) ? { system: t.system } : { system: t.system, talkgroup: t.tg };
+  }
+  if (systems.length === 1) return { system: systems[0] };
+  return {};
+}
+
+/**
+ * Which of a card's talkgroups a call is for: its own talkgroup `callTg` if the card has it, else
+ * (a patched call) the best of the card's talkgroups among `tgs`, by priority. Null: not for this card.
+ */
+export function matchedKey(c: CardConfig, system: string, callTg: number, tgs: ReadonlySet<number>): string | null {
+  const own = c.talkgroups.find((t) => t.system === system && t.tg === callTg);
+  if (own) return keyOf(own);
+  let best: CardTg | null = null;
+  for (const t of c.talkgroups) if (t.system === system && tgs.has(t.tg) && (!best || t.priority > best.priority)) best = t;
+  return best ? keyOf(best) : null;
+}
+
+/** Whether a card is sent more live audio than it plays (it filters the rest itself). */
+export function overReceives(c: CardConfig): boolean {
+  return c.talkgroups.length > 1;
+}
+
+/** A name for a card with no title of its own. */
+export function cardName(c: CardConfig, nameOf: (system: string, tg: number) => string): string {
+  if (c.title.trim()) return c.title.trim();
+  if (c.talkgroups.length === 0) return "Empty card";
+  const first = nameOf(c.talkgroups[0].system, c.talkgroups[0].tg);
+  return c.talkgroups.length === 1 ? first : `${first} + ${c.talkgroups.length - 1} more`;
+}
+
+export function newId(): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  return c?.randomUUID ? c.randomUUID() : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}

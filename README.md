@@ -1,0 +1,127 @@
+# Live console
+
+An interface for [Trunk Recorder Pro](https://github.com/TrunkRecorder/trunk-recorder-pro): a grid of
+cards, each of which plays one talkgroup live, or scans several. Every card shows who is talking
+all the time; turn its audio on to hear it, expand it to replay recent recordings.
+
+It is a static web app (an *interface*, not a plugin): the recorder serves it on its own port
+with listen access, and it needs nothing from the recorder's code.
+
+## Building and running
+
+### Installing it (no server of your own)
+
+The recorder serves an interface itself, on a port of its own, and the Interfaces page has an
+**Open** button for it. You never run a server for the console. Two ways to get it there:
+
+- **From a release** (nothing to build): on the Interfaces page, **Install from GitHub…** with
+  this repository's address, or `trunk-pro interface install <owner>/<repo>`. The recorder
+  downloads the release, checks it, and serves it; **Open** shows it.
+- **From a folder**: `npm install && npm run build`, then **Add a folder…** on the Interfaces
+  page and choose `dist` (or `trunk-pro interface add dist`). It's served at once.
+
+### Making a release
+
+Set `repository` in `public/interface.json` to this repository's address, raise `version`, then
+push a tag `v<version>` (for example `v0.1.0`). `.github/workflows/release.yml` tests it, builds
+it, and publishes `liveconsole-<version>.zip`, each screenshot from `public/screenshots/` again as `liveconsole-<version>-<name>`, and `SHA256SUMS` as a GitHub release, in the form
+the recorder installs. `npm run package` makes the same files in `release/` to look at
+(it needs `python`).
+
+### Working on it
+
+`npm run dev` serves it from Vite and proxies `/api` (the WebSocket included) and `/calls` to a
+recorder on `127.0.0.1:8080` (`RECORDER=host:port npm run dev` for another). `npm test` runs the
+unit tests (the scan logic, live display, saved layouts). `trunk-pro --ui dist` serves a build
+for one run, without saving anything.
+
+## A card
+
+- **One talkgroup**, chosen from the recorder's configured list (or typed by number), or
+  **Scan**: several talkgroups, played first come, first served.
+- **Priority scan**: each talkgroup has a priority (set in the card's editor). A call from a
+  higher-priority talkgroup cuts in on what's playing. Whether the interrupted call is picked up
+  again if it is still on the air is a setting (**resume**).
+- **Audio on/off** is a real unsubscribe, not a mute: turning it off tells the recorder to stop
+  sending that card's audio and closes the connection. The card keeps its live display, which
+  comes from the shared metadata connection.
+- **Volume and pan**, per card, for live audio and replays alike (double-click the pan slider to
+  centre it). **Mute all** at the top.
+- **A card that is playing is lit**: a green border while its sound is coming out of the page (live
+  audio or a replay). Nothing else lights it, so you can see at a glance which cards are
+  actually sending audio.
+- The display is the same size whatever it shows, so the grid doesn't jump. With a call on the
+  air it shows the talkgroup, a description, and the talkgroup id, frequency, talker and length.
+  With none on the air a one-talkgroup card shows its name and when it was last heard, and a scan
+  card shows **SCANNING** (or **HELD**, or **AUDIO OFF**).
+- **Collapsed** shows the display, the scan controls (scan cards), and volume and pan.
+  **Expanded** adds the card's recent recordings, newest first; press one to play it through the
+  card's volume and pan.
+- **Scan controls** (scan cards, always visible): one button that is **Hold** while scanning
+  and **Scan** while held. Hold keeps the card on the talkgroup playing now, or one that played in
+  the last 10 seconds (calls are short), and ignores the rest; it is greyed when there's nothing
+  to hold. **Skip TG** drops a nuisance talkgroup from the scan; nothing is asked of the recorder,
+  so nothing re-subscribes. A skip lasts until you press **Clear skips** (the button counts the
+  skipped talkgroups) or the ✕ on that talkgroup's tag in the expanded card (just that one).
+  Holding and scanning again, turning the card's audio off and on, and collapsing it all leave
+  skips alone; reloading the page clears them, and so does editing the card to drop the talkgroup.
+
+- **One call, heard once.** Several cards may want the same call, and playing it on each would
+  sound like an echo. A one-talkgroup card whose audio is on and playing is the **dedicated**
+  card for its talkgroup: scan cards leave that talkgroup's calls to it (quietly: it is not a
+  skip, and there is nothing to clear). If two dedicated cards share a talkgroup, the first in the
+  layout plays it and the other says **▶ <card>** (where it plays). Between scan cards, the one
+  that began a call keeps it. A card that is replaying, or whose audio is off, doesn't count.
+- **Patches.** When the system patches talkgroups together, the recorder records one call and
+  lists the others on it. Every card that has any talkgroup of the patch shows the call on the
+  air, with a line **Patch: A + B + C**, and the call plays once (by the rules above). The
+  recorder sends a patched call's audio under one talkgroup, so while a patch with its
+  talkgroup stands, a one-talkgroup card asks for its whole system and picks its calls out
+  itself (the card returns to its one talkgroup when the patch ends). The console learns of
+  patches by subscribing its shared connection to `decode:<system>` for the systems the cards
+  use.
+
+## Saving layouts
+
+The cards on screen are saved in the browser as you change them and come back on the next visit.
+**Layouts** also keeps named layouts (up to 50) to switch between, and exports and imports a
+layout as a JSON file, to move it to another browser or share it. A saved layout has a version;
+one from a newer console is refused rather than half-read, and anything read is checked and
+clamped before use (see `src/storage.ts`).
+
+## How it talks to the recorder
+
+It loads `/api/client.js` from the recorder at run time (it is never bundled), and uses
+relative paths only.
+
+The recorder's `listen` filter is one per connection (one system and one talkgroup, or
+everything), and a new one replaces the old. So:
+
+- one **shared connection** carries the metadata for every card (the calls on the air about every
+  half second, the recorder's recent calls, talkgroup and unit names);
+- each card whose audio is on has **its own audio connection**, opened when it is turned on and
+  closed when it is turned off. A single-talkgroup card asks for just that talkgroup. A scan
+  card of one system asks for that system; a scan across systems asks for everything. The
+  talkgroups are chosen in the browser either way, so a scan card is sent more audio than it
+  plays (the card says so). Many scan cards on a busy system cost bandwidth, so keep scan
+  cards narrow or few.
+- recent recordings come from the recorder's call store, asked when a card appears, plus the
+  calls that conclude while the page is open.
+
+## Things to know
+
+- A patch is learned from the recorder's decoding feed once a second, and a call lists its
+  patched talkgroups as it starts, so the first moments of a patched call to a card that wasn't
+  yet asking for the whole system may be missed.
+- A scan card in priority mode doesn't cut in on a talkgroup that another card is already
+  playing; that call is the other card's.
+
+- Only calls the recorder is recording have live audio. A talkgroup it doesn't record shows
+  nothing.
+- Replays play the saved `.m4a` or `.wav`; a recording whose audio the recorder doesn't keep
+  can't be replayed (its row is dimmed).
+- Browsers don't play sound until the page has been clicked. A layout restored with audio on shows
+  a **Resume audio** banner; one click starts those cards.
+- The recorder checks the `Origin` of connections; the dev server's proxy sets it for you.
+- No sound is played for a card whose audio is off, and nothing is changed on the recorder: the
+  console only listens, subscribes and queries calls.

@@ -1,0 +1,47 @@
+# Push a tag v<version> (the version in public/interface.json) to build the interface and publish
+# a GitHub release the recorder can install ("Install from GitHub…" on its Interfaces page, or
+# `trunk-pro interface install <owner>/<repo>`):
+#
+#   <id>-<version>.zip   one folder, <id>-<version>/, with the built files
+#   SHA256SUMS           the zip's checksum, which the installer checks
+#
+# The zip also gets a build provenance attestation: a signed record that GitHub Actions built it
+# from this repository at the tagged commit.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # For the provenance attestation.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Package (checks interface.json, and that the tag is v<version>)
+        run: python3 scripts/package.py "$GITHUB_REF_NAME"
+      - name: Build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: release/SHA256SUMS
+      - name: Release notes
+        run: python3 -c 'import json; m = json.load(open("public/interface.json")); print(m["name"], m["version"])' > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: notes.md
+          files: release/*
