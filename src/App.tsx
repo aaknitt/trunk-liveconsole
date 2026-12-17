@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { PlayArbiter } from "./arbiter.ts";
-import { MAX_CARDS, newCard, newId, systemsOf, type CardConfig } from "./cards.ts";
+import { MAX_CARDS, newCard, newId, reorder, systemsOf, type CardConfig } from "./cards.ts";
 import { Card } from "./components/Card.tsx";
 import { CardEditor } from "./components/CardEditor.tsx";
 import { Menu } from "./components/Menu.tsx";
@@ -21,6 +21,8 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
   const runtimes = useRef(new Map<string, CardRuntime>());
   /** Who plays each call, and the patches standing: what the cards agree on so that a call is heard once. */
   const shared = useRef<Shared>({ arbiter: new PlayArbiter(), book: new PatchBook() }).current;
+  /** A card being dragged to a new place: which, and which card (and side of it) it would go beside. */
+  const [drag, setDrag] = useState<{ id: string; over: string | null; side: "before" | "after" } | null>(null);
   /** Counts changes to the patches, so that the cards ask for the audio they now need. */
   const [patchVersion, setPatchVersion] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -221,7 +223,7 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
           </button>
         </div>
       ) : (
-        <div class="cards">
+        <div class="cards" onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDrag((d) => (d && d.over ? { ...d, over: null } : d))}>
           {layout.cards.map((cfg, i) => (
             <Card
               key={cfg.id}
@@ -240,6 +242,15 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
               }}
               onEdit={() => setEditing(cfg)}
               onRemove={() => confirm(`Remove "${cfg.title || "this card"}"?`) && setLayout({ ...layout, cards: layout.cards.filter((c) => c.id !== cfg.id) })}
+              dragging={drag?.id === cfg.id}
+              dropSide={drag && drag.over === cfg.id && drag.id !== cfg.id ? drag.side : null}
+              onDragStart={() => setDrag({ id: cfg.id, over: null, side: "before" })}
+              onDragEnd={() => setDrag(null)}
+              onDragOver={(side) => setDrag((d) => (d && (d.over !== cfg.id || d.side !== side) ? { ...d, over: cfg.id, side } : d))}
+              onDrop={() => {
+                if (drag?.over) setLayout((l) => ({ ...l, cards: reorder(l.cards, drag.id, cfg.id, drag.side) as CardConfig[] }));
+                setDrag(null);
+              }}
               onMove={(by) => {
                 const cards = [...layout.cards];
                 [cards[i], cards[i + by]] = [cards[i + by], cards[i]];

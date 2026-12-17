@@ -112,3 +112,16 @@ export function newId(): string {
   const c = globalThis.crypto as Crypto | undefined;
   return c?.randomUUID ? c.randomUUID() : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
+
+/**
+ * The cards with `id` moved to just before (or after) the card `target`: what dropping a dragged
+ * card on another does. The same array when nothing would change.
+ */
+export function reorder<T extends { id: string }>(cards: readonly T[], id: string, target: string, side: "before" | "after"): readonly T[] {
+  const from = cards.findIndex((c) => c.id === id);
+  if (from < 0 || id === target || !cards.some((c) => c.id === target)) return cards;
+  const rest = cards.filter((c) => c.id !== id);
+  const at = rest.findIndex((c) => c.id === target) + (side === "after" ? 1 : 0);
+  if (at === from) return cards;
+  return [...rest.slice(0, at), cards[from], ...rest.slice(at)];
+}

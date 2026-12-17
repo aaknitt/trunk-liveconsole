@@ -209,3 +209,10 @@ code, .mono { font-family: var(--mono); font-size: 0.95em; }
 
 /* A patched call: the talkgroups patched together. */
 .scan-sub .patch { color: var(--accent, #5aa9ff); }
+
+/* Reordering: drag a card by its grip; a bar shows where it would land. */
+.drag-handle { cursor: grab; color: var(--muted); font-size: 20px; font-weight: 700; line-height: 1; letter-spacing: -4px; user-select: none; padding: 2px 4px 2px 0; }
+.drag-handle:active { cursor: grabbing; }
+.card.dragging { opacity: 0.45; }
+.card.drop-before { box-shadow: -5px 0 0 0 var(--accent); }
+.card.drop-after { box-shadow: 5px 0 0 0 var(--accent); }

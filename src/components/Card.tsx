@@ -27,9 +27,19 @@ export interface CardProps {
   onEdit(): void;
   onRemove(): void;
   onMove(by: -1 | 1): void;
+  /** Dragging to reorder: this card is the one dragged, or a drop here would go on `dropSide` of it. */
+  dragging: boolean;
+  dropSide: "before" | "after" | null;
+  onDragStart(): void;
+  onDragEnd(): void;
+  onDragOver(side: "before" | "after"): void;
+  onDrop(): void;
   first: boolean;
   last: boolean;
 }
+
+/** What a dragged card carries, so that only a card (not a file or some text) is dropped on one. */
+const DRAG_TYPE = "application/x-liveconsole-card";
 
 const MODE_LABEL = { single: "", scan: "Scan", priority: "PRI" } as const;
 
@@ -93,8 +103,38 @@ export function Card(p: CardProps) {
   );
 
   return (
-    <section class={`panel card${playing ? " playing" : ""}`} aria-label={name}>
+    <section
+      class={`panel card${playing ? " playing" : ""}${p.dragging ? " dragging" : ""}${p.dropSide ? ` drop-${p.dropSide}` : ""}`}
+      aria-label={name}
+      onDragOver={(e) => {
+        if (!e.dataTransfer?.types.includes(DRAG_TYPE)) return;
+        e.preventDefault(); // (a drop is allowed here)
+        const r = e.currentTarget.getBoundingClientRect();
+        p.onDragOver(e.clientX < r.left + r.width / 2 ? "before" : "after");
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        p.onDrop();
+      }}
+    >
       <header class="card-head">
+        <span
+          class="drag-handle"
+          draggable
+          title="Drag to reorder (or use Move earlier / later in the card menu)"
+          aria-hidden="true"
+          onDragStart={(e) => {
+            if (!e.dataTransfer) return;
+            e.dataTransfer.setData(DRAG_TYPE, cfg.id);
+            e.dataTransfer.effectAllowed = "move";
+            const card = e.currentTarget.closest("section");
+            if (card) e.dataTransfer.setDragImage(card, 24, 18);
+            p.onDragStart();
+          }}
+          onDragEnd={p.onDragEnd}
+        >
+          ⋮⋮
+        </span>
         <span class={`led${playing ? " blink" : ""}`} style={{ background: color, color }} aria-hidden="true" />
         <span class="card-title" title={name}>
           {name}

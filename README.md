@@ -66,6 +66,10 @@ for one run, without saving anything.
   Holding and scanning again, turning the card's audio off and on, and collapsing it all leave
   skips alone; reloading the page clears them, and so does editing the card to drop the talkgroup.
 
+- **Order.** Drag a card by its grip (⋮⋮ at the left of its header) onto another: a bar shows
+  which side it will land on. On a touch screen, where browsers don't drag like this, use
+  **Move earlier / later** in the card menu. The order is saved with the layout, and it decides
+  which of two cards for one talkgroup plays it (below).
 - **One call, heard once.** Several cards may want the same call, and playing it on each would
   sound like an echo. A one-talkgroup card whose audio is on and playing is the **dedicated**
   card for its talkgroup: scan cards leave that talkgroup's calls to it (quietly: it is not a
