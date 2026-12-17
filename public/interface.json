@@ -2,7 +2,7 @@
   "id": "liveconsole",
   "name": "Real-Time Audio Console",
   "version": "0.1.0",
-  "description": "Live, real-time audio from several talkgroups at once, like having multiple radios on: a grid of cards that each play one talkgroup or scan several, with volume, pan, patch awareness and recent calls to replay."
+  "description": "Live, real-time audio from several talkgroups at once, like having multiple radios on: a grid of cards that each play one talkgroup or scan several, with volume, pan, patch awareness and recent calls to replay.",
   "api": 1,
   "access": "listen",
   "license": "GPL-3.0-or-later",
