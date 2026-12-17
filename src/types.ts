@@ -94,7 +94,10 @@ export interface Recorder {
   config: { systems?: SystemRef[]; conventional?: SystemRef[] } | null;
   // biome-ignore lint/suspicious/noExplicitAny: each message type has its own shape (protocol.ts)
   on(type: string, fn: (value: any) => void): () => void;
-  listen(filter: false | { system?: string | null; talkgroup?: number | null }): void;
+  /** `filters`: several at once (a client.js from before them ignores it, and the one `system` / `talkgroup` is what it asks for). Opus is asked for by client.js itself when it can. */
+  listen(filter: false | { system?: string | null; talkgroup?: number | null; filters?: { system?: string | null; talkgroup?: number | null }[] }): void;
+  /** What the recorder can do beyond recording (`hello.capabilities`): `listenFilters`, `audioOpus`, … */
+  capabilities: string[];
   /** The costly topics to receive (`decode:<system>`: its patches among them); replaces the last, kept across reconnects. */
   subscribe(topics: string[]): void;
   queryCalls(query: { system?: string; talkgroup?: number; limit?: number; cursor?: string }): Promise<{ entries: CallEntry[]; next?: string; error?: string }>;

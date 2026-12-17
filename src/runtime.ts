@@ -11,7 +11,7 @@
 // card's metadata comes from the shared `meta` connection and carries on.
 
 import type { PlayArbiter } from "./arbiter.ts";
-import { cardName, keyOf, listenFilter, matchedKey, scanOptions, type CardConfig } from "./cards.ts";
+import { cardName, keyOf, listenWant, matchedKey, scanOptions, type CardConfig } from "./cards.ts";
 import { tgName } from "./format.ts";
 import { callTalkgroups, type PatchBook } from "./patches.ts";
 import { systemNameOf } from "./recorder.ts";
@@ -92,7 +92,7 @@ export class CardRuntime {
     else if (!levels.audio && this.audio) this.stopAudio();
     else if (this.audio) {
       // (Edited while on: ask for what it needs now.)
-      const want = listenFilter(cfg, this.shared.book);
+      const want = listenWant(cfg, this.shared.book);
       const f = JSON.stringify(want);
       if (f !== this.filter) {
         this.filter = f;
@@ -188,7 +188,7 @@ export class CardRuntime {
     void this.player.resume().catch(() => {});
     const rec = new this.mod.TrunkClient();
     this.audio = rec;
-    const want = listenFilter(this.cfg, this.shared.book);
+    const want = listenWant(this.cfg, this.shared.book);
     this.filter = JSON.stringify(want);
     rec.listen(want);
     rec.on("audio", (chunk: AudioChunk) => this.onChunk(chunk));

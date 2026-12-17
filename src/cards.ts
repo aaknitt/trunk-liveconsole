@@ -83,6 +83,30 @@ export function listenFilter(c: CardConfig, book?: PatchBook): { system?: string
   return {};
 }
 
+/** What `listen` is given: the one system / talkgroup an older recorder reads, and `filters` for one that takes several. */
+export interface ListenWant {
+  system?: string;
+  talkgroup?: number;
+  filters?: { system: string; talkgroup?: number }[];
+}
+
+/**
+ * What to ask for a card's live audio: [`listenFilter`]'s one system or talkgroup, which is all a
+ * recorder from before `filters` reads (it sends at least what the card plays, and the rest is
+ * dropped here), and for a card of several talkgroups exactly its own: each as its own filter, except
+ * that a system with one of the card's talkgroups in a patch standing now is asked for whole, as a
+ * single talkgroup's card is (a patched call is sent under one talkgroup, so the card picks its calls out here).
+ * A card of one talkgroup has nothing to add.
+ */
+export function listenWant(c: CardConfig, book?: PatchBook): ListenWant {
+  const legacy = listenFilter(c, book);
+  if (c.talkgroups.length < 2) return legacy;
+  const whole = new Set(c.talkgroups.filter((t) => book?.has(t.system, t.tg)).map((t) => t.system));
+  const filters = [...whole].map((system) => ({ system }));
+  for (const t of c.talkgroups) if (!whole.has(t.system)) filters.push({ system: t.system, talkgroup: t.tg } as { system: string; talkgroup?: number });
+  return { ...legacy, filters };
+}
+
 /**
  * Which of a card's talkgroups a call is for: its own talkgroup `callTg` if the card has it, else
  * (a patched call) the best of the card's talkgroups among `tgs`, by priority. Null: not for this card.
@@ -95,9 +119,12 @@ export function matchedKey(c: CardConfig, system: string, callTg: number, tgs: R
   return best ? keyOf(best) : null;
 }
 
-/** Whether a card is sent more live audio than it plays (it filters the rest itself). */
-export function overReceives(c: CardConfig): boolean {
-  return c.talkgroups.length > 1;
+/**
+ * Whether a card is sent more live audio than it plays (it filters the rest itself): any card of several
+ * talkgroups, unless the recorder takes `filters` (`exact`) and sends just those.
+ */
+export function overReceives(c: CardConfig, exact = false): boolean {
+  return c.talkgroups.length > 1 && !exact;
 }
 
 /** A name for a card with no title of its own. */

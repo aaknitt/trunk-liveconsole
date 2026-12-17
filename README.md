@@ -98,17 +98,23 @@ clamped before use (see `src/storage.ts`).
 It loads `/api/client.js` from the recorder at run time (it is never bundled), and uses
 relative paths only.
 
-The recorder's `listen` filter is one per connection (one system and one talkgroup, or
-everything), and a new one replaces the old. So:
+A connection has one `listen` request, and a new one replaces the old. A recorder with the
+`listenFilters` capability takes a list of (system, talkgroup) filters in it; an older one takes
+one system and one talkgroup, or everything. The console sends both (the list, and the single
+filter that is the smallest superset of it), so it works with either. So:
 
 - one **shared connection** carries the metadata for every card (the calls on the air about every
   half second, the recorder's recent calls, talkgroup and unit names);
 - each card whose audio is on has **its own audio connection**, opened when it is turned on and
   closed when it is turned off. A single-talkgroup card asks for just that talkgroup. A scan
-  card of one system asks for that system; a scan across systems asks for everything. The
-  talkgroups are chosen in the browser either way, so a scan card is sent more audio than it
-  plays (the card says so). Many scan cards on a busy system cost bandwidth, so keep scan
-  cards narrow or few.
+  card asks for exactly its talkgroups when the recorder has `listenFilters`; against an older
+  recorder it asks for the system (or everything, across systems), and the talkgroups are
+  chosen in the browser, so it is sent more audio than it plays (the card says so). A card
+  with a standing patch widens to its whole system either way, to hear the patched call.
+- the audio is sent as **Opus** (about 12 kbit/s a call, a tenth of the PCM's 128) when the
+  recorder has `audioOpus` and the browser can decode it with WebCodecs, which needs `https` or
+  `localhost`. Otherwise it is PCM, as before; nothing to configure, and a card plays the same
+  either way.
 - recent recordings come from the recorder's call store, asked when a card appears, plus the
   calls that conclude while the page is open.
 

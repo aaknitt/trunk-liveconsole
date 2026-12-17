@@ -365,7 +365,7 @@ function Notes({ cfg, meta }: { cfg: CardConfig; meta: Recorder }) {
   const systems = systemsOf(cfg);
   return (
     <div class="small muted" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      {overReceives(cfg) && (
+      {overReceives(cfg, !!meta.capabilities?.includes("listenFilters")) && (
         <span>
           {systems.length === 1 ? `Receives every call on ${systems[0]}` : "Receives every call on every system"} and plays only this card's talkgroups.
         </span>

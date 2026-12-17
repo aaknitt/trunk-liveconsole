@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listenFilter, matchedKey, newCard } from "./cards.ts";
+import { listenFilter, listenWant, matchedKey, newCard } from "./cards.ts";
 import { callKeys, callTalkgroups, PatchBook, type StandingPatch } from "./patches.ts";
 
 const m = (talkgroup: number) => ({ talkgroup, alphaTag: `TG${talkgroup}` });
@@ -48,6 +48,20 @@ describe("a card in a patch", () => {
     b.set("county", []);
     expect(listenFilter(one, b)).toEqual({ system: "county", talkgroup: 101 });
     expect(listenFilter(one)).toEqual({ system: "county", talkgroup: 101 });
+  });
+
+  it("asks for a whole system, among the exact filters of a scan, while a patch with one of its talkgroups stands", () => {
+    const scan = newCard("a", "scan", [
+      { system: "county", tg: 101, priority: 1 },
+      { system: "county", tg: 303, priority: 1 },
+      { system: "city", tg: 7, priority: 1 },
+    ]);
+    const b = new PatchBook();
+    expect(listenWant(scan, b).filters).toEqual([{ system: "county", talkgroup: 101 }, { system: "county", talkgroup: 303 }, { system: "city", talkgroup: 7 }]);
+    b.set("county", [patch(900, 101, 202)]);
+    expect(listenWant(scan, b).filters).toEqual([{ system: "county" }, { system: "city", talkgroup: 7 }]);
+    b.set("county", []);
+    expect(listenWant(scan, b).filters).toHaveLength(3);
   });
 
   it("matches a call by its own talkgroup, or one patched with it", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardName, listenFilter, newCard, overReceives, scanOptions } from "./cards.ts";
+import { cardName, listenFilter, listenWant, newCard, overReceives, scanOptions } from "./cards.ts";
 import {
   LAYOUT_KEY,
   LAYOUT_VERSION,
@@ -44,9 +44,20 @@ describe("cards", () => {
     expect(listenFilter(newCard("a", "scan", [tg("county", 101)]))).toEqual({ system: "county", talkgroup: 101 });
   });
 
+  it("asks a recorder that takes several filters for exactly a card's talkgroups, and an older one for what it reads", () => {
+    const scan = newCard("a", "scan", [tg("county", 101), tg("county", 202), tg("city", 7)]);
+    expect(listenWant(scan)).toEqual({ filters: [{ system: "county", talkgroup: 101 }, { system: "county", talkgroup: 202 }, { system: "city", talkgroup: 7 }] });
+    // The one an older recorder reads is as it was: a superset.
+    const one = newCard("a", "scan", [tg("county", 101), tg("county", 202)]);
+    expect(listenWant(one)).toEqual({ system: "county", filters: [{ system: "county", talkgroup: 101 }, { system: "county", talkgroup: 202 }] });
+    // One talkgroup has nothing to add.
+    expect(listenWant(newCard("a", "single", [tg("county", 101)]))).toEqual({ system: "county", talkgroup: 101 });
+  });
+
   it("says when a card is sent more than it plays", () => {
     expect(overReceives(newCard("a", "single", [tg("county", 101)]))).toBe(false);
     expect(overReceives(newCard("a", "scan", [tg("county", 101), tg("county", 102)]))).toBe(true);
+    expect(overReceives(newCard("a", "scan", [tg("county", 101), tg("county", 102)]), true)).toBe(false);
   });
 
   it("keeps a single card to one talkgroup", () => {
