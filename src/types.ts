@@ -96,7 +96,7 @@ export interface Recorder {
   on(type: string, fn: (value: any) => void): () => void;
   /** `filters`: several at once (a client.js from before them ignores it, and the one `system` / `talkgroup` is what it asks for). Opus is asked for by client.js itself when it can. */
   listen(filter: false | { system?: string | null; talkgroup?: number | null; filters?: { system?: string | null; talkgroup?: number | null }[] }): void;
-  /** What the recorder can do beyond recording (`hello.capabilities`): `listenFilters`, `audioOpus`, … */
+  /** What the recorder can do beyond recording (`hello.capabilities`): `audioOpus`, … (see `takesFilters`). */
   capabilities: string[];
   /** The costly topics to receive (`decode:<system>`: its patches among them); replaces the last, kept across reconnects. */
   subscribe(topics: string[]): void;

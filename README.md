@@ -98,16 +98,18 @@ clamped before use (see `src/storage.ts`).
 It loads `/api/client.js` from the recorder at run time (it is never bundled), and uses
 relative paths only.
 
-A connection has one `listen` request, and a new one replaces the old. A recorder with the
-`listenFilters` capability takes a list of (system, talkgroup) filters in it; an older one takes
-one system and one talkgroup, or everything. The console sends both (the list, and the single
-filter that is the smallest superset of it), so it works with either. So:
+A connection has one `listen` request, and a new one replaces the old. A recorder that takes
+`filters` (it has the `audioOpus` capability, or `listenFilters` in the first builds with them) is
+sent the list of (system, talkgroup) filters; an older one takes one system and one talkgroup, or
+everything. The console gives client.js both (the list, and the single filter that is the smallest
+superset of it), and the recorder's own client.js sends what that recorder reads, so it works with
+either. So:
 
 - one **shared connection** carries the metadata for every card (the calls on the air about every
   half second, the recorder's recent calls, talkgroup and unit names);
 - each card whose audio is on has **its own audio connection**, opened when it is turned on and
   closed when it is turned off. A single-talkgroup card asks for just that talkgroup. A scan
-  card asks for exactly its talkgroups when the recorder has `listenFilters`; against an older
+  card asks for exactly its talkgroups when the recorder takes `filters`; against an older
   recorder it asks for the system (or everything, across systems), and the talkgroups are
   chosen in the browser, so it is sent more audio than it plays (the card says so). A card
   with a standing patch widens to its whole system either way, to hear the patched call.
