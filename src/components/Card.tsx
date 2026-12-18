@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useMemo } from "preact/hooks";
-import { cardName, isScan, keyOf, matchedKey, overReceives, systemsOf, type CardConfig } from "../cards.ts";
+import { cardName, isScan, keyOf, matchedKey, overReceives, systemsOf, takesFilters, type CardConfig } from "../cards.ts";
 import { mhzOf, mmss, systemColor, talkerOf, timeOf, tgName } from "../format.ts";
 import { useFetchedRecents, useRuntime } from "../hooks.ts";
 import { liveView } from "../live.ts";
@@ -365,7 +365,7 @@ function Notes({ cfg, meta }: { cfg: CardConfig; meta: Recorder }) {
   const systems = systemsOf(cfg);
   return (
     <div class="small muted" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      {overReceives(cfg, !!meta.capabilities?.includes("listenFilters")) && (
+      {overReceives(cfg, takesFilters(meta.capabilities)) && (
         <span>
           {systems.length === 1 ? `Receives every call on ${systems[0]}` : "Receives every call on every system"} and plays only this card's talkgroups.
         </span>
