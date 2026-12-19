@@ -4,6 +4,8 @@ An interface for [Trunk Recorder Pro](https://github.com/TrunkRecorder/trunk-rec
 cards, each of which plays one talkgroup live, or scans several. Every card shows who is talking
 all the time; turn its audio on to hear it, expand it to replay recent recordings.
 
+<img src="/public/screenshots/console.png" width="400">
+
 It is a static web app (an *interface*, not a plugin): the recorder serves it on its own port
 with listen access, and it needs nothing from the recorder's code.
 
