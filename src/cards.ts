@@ -120,6 +120,15 @@ export function matchedKey(c: CardConfig, system: string, callTg: number, tgs: R
 }
 
 /**
+ * Whether the recorder with these `hello.capabilities` takes `listen`'s `filters` and sends just what they match.
+ * Its first builds with them said so as `listenFilters`; later ones don't (`filters` is `listen`'s only form
+ * there), and `audioOpus`, which came with filters, is the sign. A recorder with neither reads one system / talkgroup.
+ */
+export function takesFilters(capabilities?: readonly string[]): boolean {
+  return !!capabilities?.some((c) => c === "listenFilters" || c === "audioOpus");
+}
+
+/**
  * Whether a card is sent more live audio than it plays (it filters the rest itself): any card of several
  * talkgroups, unless the recorder takes `filters` (`exact`) and sends just those.
  */
