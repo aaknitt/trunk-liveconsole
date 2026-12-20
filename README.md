@@ -59,6 +59,14 @@ for one run, without saving anything.
 - **Collapsed** shows the display, the scan controls (scan cards), and volume and pan.
   **Expanded** adds the card's recent recordings, newest first; press one to play it through the
   card's volume and pan.
+- **Compact** (**Layouts ▾ → Compact cards**) draws every card small, to fit more on a phone. It is
+  a setting of the layout, not of a card, so a saved layout or an exported file keeps it. The
+  display is two lines: the system and what is on the air (with a **Patch ×N** tag for a patch)
+  above the talkgroup name, with the talker at the right of the name's line. The description, TGID,
+  frequency, length and "last heard" are left out (the length is the clock in the top line, and the
+  talkgroup and frequency are in the name's tooltip). A held scan card still says where it is held.
+  Volume stays; **pan appears only when the card is expanded**. Spacing is tighter and the grip is
+  hidden on a touch screen. Three cards take about the room one full card does on a phone.
 - **Scan controls** (scan cards, always visible): one button that is **Hold** while scanning
   and **Scan** while held. Hold keeps the card on the talkgroup playing now, or one that played in
   the last 10 seconds (calls are short), and ignores the rest; it is greyed when there's nothing
@@ -91,7 +99,8 @@ for one run, without saving anything.
 
 The cards on screen are saved in the browser as you change them and come back on the next visit.
 **Layouts** also keeps named layouts (up to 50) to switch between, and exports and imports a
-layout as a JSON file, to move it to another browser or share it. A saved layout has a version;
+layout as a JSON file, to move it to another browser or share it. A layout is its cards, whether
+all are muted, and whether they are compact. A saved layout has a version;
 one from a newer console is refused rather than half-read, and anything read is checked and
 clamped before use (see `src/storage.ts`).
 

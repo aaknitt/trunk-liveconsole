@@ -28,6 +28,7 @@ function sample(): Layout {
   return {
     version: LAYOUT_VERSION,
     muted: true,
+    compact: true,
     cards: [
       { ...newCard("a", "single", [tg("county", 101)], "Fire dispatch"), volume: 0.5, pan: -0.5, audioOn: true, collapsed: false },
       newCard("b", "priority", [tg("county", 101, 2), tg("county", 202, 8), tg("city", 7)], ""),
@@ -81,6 +82,21 @@ describe("reading a layout", () => {
   it("round-trips a layout", () => {
     const r = readLayout(JSON.parse(JSON.stringify(sample())));
     expect(r.ok && r.value).toEqual(sample());
+  });
+
+  it("reads compact as a setting of the layout: off for a layout saved before it, and for anything but true", () => {
+    const old = { version: 1, cards: [] as unknown[] };
+    expect(readLayout(old).ok && (readLayout(old) as { value: Layout }).value.compact).toBe(false);
+    for (const compact of ["yes", 1, null]) expect((readLayout({ ...old, compact }) as { value: Layout }).value.compact).toBe(false);
+    expect((readLayout({ ...old, compact: true }) as { value: Layout }).value.compact).toBe(true);
+  });
+
+  it("keeps compact in a saved layout and in a file", () => {
+    const kv = memory();
+    savePreset(kv, "phone", sample());
+    expect(listPresets(kv)[0].layout.compact).toBe(true);
+    const r = importLayout(exportLayout(sample()));
+    expect(r.ok && r.value.compact).toBe(true);
   });
 
   it("refuses what isn't a layout, or is from a newer version", () => {

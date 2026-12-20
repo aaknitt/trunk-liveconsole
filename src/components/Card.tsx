@@ -36,6 +36,8 @@ export interface CardProps {
   onDrop(): void;
   first: boolean;
   last: boolean;
+  /** The layout's compact setting: a smaller card, to fit more on a phone. */
+  compact: boolean;
 }
 
 /** What a dragged card carries, so that only a card (not a file or some text) is dropped on one. */
@@ -104,7 +106,7 @@ export function Card(p: CardProps) {
 
   return (
     <section
-      class={`panel card${playing ? " playing" : ""}${p.dragging ? " dragging" : ""}${p.dropSide ? ` drop-${p.dropSide}` : ""}`}
+      class={`panel card${p.compact ? " compact" : ""}${playing ? " playing" : ""}${p.dragging ? " dragging" : ""}${p.dropSide ? ` drop-${p.dropSide}` : ""}`}
       aria-label={name}
       onDragOver={(e) => {
         if (!e.dataTransfer?.types.includes(DRAG_TYPE)) return;
@@ -166,25 +168,30 @@ export function Card(p: CardProps) {
         </Menu>
       </header>
 
-      <Display meta={meta} cfg={cfg} view={view} st={st} scanning={scanning} tags={tags} book={book} />
+      <Display meta={meta} cfg={cfg} view={view} st={st} scanning={scanning} tags={tags} book={book} compact={p.compact} />
 
       {scanning && <ScanBar rt={rt} st={st} />}
 
       <div class="sliders">
-        <label for={`vol-${cfg.id}`}>Volume</label>
+        <label for={`vol-${cfg.id}`}>{p.compact ? "Vol" : "Volume"}</label>
         <div class="row" style={{ flexWrap: "nowrap" }}>
           <input id={`vol-${cfg.id}`} type="range" min="0" max="100" value={Math.round(cfg.volume * 100)} onInput={(e) => p.onChange({ volume: Number(e.currentTarget.value) / 100 })} aria-valuetext={`${Math.round(cfg.volume * 100)}%`} />
           <span class="val" style={{ width: "3.2em", textAlign: "right" }}>
             {Math.round(cfg.volume * 100)}%
           </span>
         </div>
-        <label for={`pan-${cfg.id}`}>Pan</label>
-        <div class="row" style={{ flexWrap: "nowrap" }}>
-          <input id={`pan-${cfg.id}`} class="pan" type="range" min="-100" max="100" value={Math.round(cfg.pan * 100)} onInput={(e) => p.onChange({ pan: Number(e.currentTarget.value) / 100 })} onDblClick={() => p.onChange({ pan: 0 })} title="Double-click to centre" aria-valuetext={panText(cfg.pan)} />
-          <span class="val" style={{ width: "3.2em", textAlign: "right" }}>
-            {panText(cfg.pan)}
-          </span>
-        </div>
+        {/* (Compact: the pan is behind the expander, with the recordings.) */}
+        {(!p.compact || !cfg.collapsed) && (
+          <>
+            <label for={`pan-${cfg.id}`}>Pan</label>
+            <div class="row" style={{ flexWrap: "nowrap" }}>
+              <input id={`pan-${cfg.id}`} class="pan" type="range" min="-100" max="100" value={Math.round(cfg.pan * 100)} onInput={(e) => p.onChange({ pan: Number(e.currentTarget.value) / 100 })} onDblClick={() => p.onChange({ pan: 0 })} title="Double-click to centre" aria-valuetext={panText(cfg.pan)} />
+              <span class="val" style={{ width: "3.2em", textAlign: "right" }}>
+                {panText(cfg.pan)}
+              </span>
+            </div>
+          </>
+        )}
       </div>
 
       {!cfg.collapsed && (
@@ -206,9 +213,9 @@ const panText = (pan: number) => (Math.abs(pan) < 0.02 ? "C" : pan < 0 ? `L${Mat
 // start and end: top line, a one-line name, a one-line description, and (only with a call on the
 // air) the fields, at the bottom.
 
-function Display({ meta, cfg, view, st, scanning, tags, book }: { book: PatchBook; meta: Recorder; cfg: CardConfig; view: ReturnType<typeof liveView>; st: ReturnType<typeof useRuntime>; scanning: boolean; tags: ComponentChildren }) {
+function Display({ meta, cfg, view, st, scanning, tags, book, compact }: { compact: boolean; book: PatchBook; meta: Recorder; cfg: CardConfig; view: ReturnType<typeof liveView>; st: ReturnType<typeof useRuntime>; scanning: boolean; tags: ComponentChildren }) {
   const c = view.call;
-  if (c) return <OnAir book={book} meta={meta} c={c} others={view.others} playing={st.listening && st.current !== null && callKeys(c.systemName, c, book).has(st.current)} tags={tags} />;
+  if (c) return <OnAir book={book} meta={meta} c={c} others={view.others} playing={st.listening && st.current !== null && callKeys(c.systemName, c, book).has(st.current)} tags={tags} compact={compact} />;
 
   // Nothing on the air.
   const last = view.last;
@@ -224,6 +231,30 @@ function Display({ meta, cfg, view, st, scanning, tags, book }: { book: PatchBoo
   } else {
     label = tgName(meta, cfg.talkgroups[0].system, cfg.talkgroups[0].tg);
     sub = lastText;
+  }
+  if (compact) {
+    // Two lines: no "last heard" (a card says what is on the air, or that it is waiting), and a
+    // held scan card still says where it is held.
+    return (
+      <div class="scan-display compact idle">
+        <div class="scan-top">
+          <span class="led" style={{ background: systemColor(sys), color: systemColor(sys) }} aria-hidden="true" />
+          <span class="scan-sys">{sys}</span>
+          <span class="spacer" />
+          {tags}
+        </div>
+        <div class="scan-main">
+          <span class={`scan-label${state ? ` state ${state}` : ""}`} title={label}>
+            {label}
+          </span>
+          {st.held && (
+            <span class="scan-talker" title={sub}>
+              {sub}
+            </span>
+          )}
+        </div>
+      </div>
+    );
   }
   return (
     <div class="scan-display idle">
@@ -241,7 +272,7 @@ function Display({ meta, cfg, view, st, scanning, tags, book }: { book: PatchBoo
   );
 }
 
-function OnAir({ meta, c, others, playing, tags, book }: { book: PatchBook; meta: Recorder; c: CallView; others: CallView[]; playing: boolean; tags: ComponentChildren }) {
+function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boolean; book: PatchBook; meta: Recorder; c: CallView; others: CallView[]; playing: boolean; tags: ComponentChildren }) {
   const info = meta.talkgroups(c.systemName).get(c.talkgroup);
   const sub = [info?.description, info?.tag, info?.group].filter((x, i, a) => x && a.indexOf(x) === i);
   const elapsed = meta.status ? meta.status.nowS - c.startS : 0;
@@ -250,14 +281,20 @@ function OnAir({ meta, c, others, playing, tags, book }: { book: PatchBook; meta
   const tgs = [...callTalkgroups(c.systemName, c, book)].sort((a, b) => Number(b === c.talkgroup) - Number(a === c.talkgroup));
   const patch = tgs.length > 1 ? tgs.map((t) => (t === c.talkgroup && c.alphaTag) || tgName(meta, c.systemName, t)) : null;
   const color = systemColor(c.systemName);
+  const talker = talkerOf(meta, c);
   return (
-    <div class={`scan-display${c.emergency ? " emergency" : ""}`}>
+    <div class={`scan-display${compact ? " compact" : ""}${c.emergency ? " emergency" : ""}`}>
       <div class="scan-top">
         <span class={`led${playing ? " blink" : ""}`} style={{ background: color, color }} aria-hidden="true" />
         <span class="scan-sys">{c.systemName}</span>
         {c.emergency && <span class="badge bad">EMERG</span>}
         {locked && <span class="badge warn">Encrypted</span>}
         {c.state === "monitoring" && <span class="badge warn" title={c.reason ?? ""}>Not recorded</span>}
+        {compact && patch && (
+          <span class="badge warn" title={`Patched together: ${patch.join(", ")}`}>
+            Patch ×{patch.length}
+          </span>
+        )}
         <span class="spacer" />
         {tags}
         {others.length > 0 && (
@@ -267,19 +304,35 @@ function OnAir({ meta, c, others, playing, tags, book }: { book: PatchBook; meta
         )}
         <span class="mono muted">{mmss(elapsed)}</span>
       </div>
-      <div class="scan-label" title={`Talkgroup ${c.talkgroup}`}>
-        {c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`}
-      </div>
-      <div class="scan-sub">
-        {patch ? (
-          <span class="patch" title={`Patched together: ${patch.join(", ")}`}>
-            Patch: {patch.join(" + ")}
+      {compact ? (
+        // The talker shares the name's line; the description, TGID, MHz and length are left out.
+        <div class="scan-main">
+          <span class="scan-label" title={`Talkgroup ${c.talkgroup} · ${mhzOf(c.freqHz)}`}>
+            {c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`}
           </span>
-        ) : (
-          sub.join(" · ")
-        )}
-      </div>
-      <Fields tgid={c.talkgroup} freq={c.freqHz} talker={talkerOf(meta, c)} length={mmss(elapsed)} />
+          {talker && (
+            <span class="scan-talker" title={`Talker ${talker}`}>
+              {talker}
+            </span>
+          )}
+        </div>
+      ) : (
+        <>
+          <div class="scan-label" title={`Talkgroup ${c.talkgroup}`}>
+            {c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`}
+          </div>
+          <div class="scan-sub">
+            {patch ? (
+              <span class="patch" title={`Patched together: ${patch.join(", ")}`}>
+                Patch: {patch.join(" + ")}
+              </span>
+            ) : (
+              sub.join(" · ")
+            )}
+          </div>
+          <Fields tgid={c.talkgroup} freq={c.freqHz} talker={talker} length={mmss(elapsed)} />
+        </>
+      )}
     </div>
   );
 }

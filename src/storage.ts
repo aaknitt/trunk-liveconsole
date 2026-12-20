@@ -16,6 +16,8 @@ export interface Layout {
   cards: CardConfig[];
   /** Everything muted: the cards keep their audio on and their settings. */
   muted: boolean;
+  /** Cards drawn small, to fit more on a phone: a setting of the layout, so a saved layout keeps it. */
+  compact: boolean;
 }
 
 export interface Preset {
@@ -36,7 +38,7 @@ export const LAYOUT_KEY = "liveconsole.layout";
 export const PRESETS_KEY = "liveconsole.presets";
 export const MAX_PRESETS = 50;
 
-export const emptyLayout = (): Layout => ({ version: LAYOUT_VERSION, cards: [], muted: false });
+export const emptyLayout = (): Layout => ({ version: LAYOUT_VERSION, cards: [], muted: false, compact: false });
 
 export type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -101,7 +103,7 @@ export function readLayout(raw: unknown): Read<Layout> & { skipped?: number } {
     if (card) cards.push(card);
     else skipped++;
   }
-  return { ok: true, value: { version: LAYOUT_VERSION, cards, muted: bool(raw.muted, false) }, skipped };
+  return { ok: true, value: { version: LAYOUT_VERSION, cards, muted: bool(raw.muted, false), compact: bool(raw.compact, false) }, skipped };
 }
 
 function parse(text: string | null): unknown {

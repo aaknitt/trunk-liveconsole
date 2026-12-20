@@ -134,6 +134,10 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
           <Menu label="Layouts ▾" title="Saved layouts" className="btn">
             {(close) => (
               <>
+                <button role="menuitem" aria-checked={layout.compact} onClick={() => (close(), setLayout({ ...layout, compact: !layout.compact }))} title="Smaller cards, to fit more on a phone. Saved with the layout.">
+                  {layout.compact ? "✓ Compact cards" : "Compact cards"}
+                </button>
+                <hr />
                 <button role="menuitem" onClick={() => (close(), saveAs())} disabled={!layout.cards.length}>
                   Save this layout as…
                 </button>
@@ -226,7 +230,7 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
           </button>
         </div>
       ) : (
-        <div class="cards" onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDrag((d) => (d && d.over ? { ...d, over: null } : d))}>
+        <div class={`cards${layout.compact ? " compact" : ""}`} onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDrag((d) => (d && d.over ? { ...d, over: null } : d))}>
           {layout.cards.map((cfg, i) => (
             <Card
               key={cfg.id}
@@ -236,6 +240,7 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
               tick={tick}
               shared={shared}
               audioAllowed={allowed}
+              compact={layout.compact}
               first={i === 0}
               last={i === layout.cards.length - 1}
               onChange={(patch) => update(cfg.id, patch)}
