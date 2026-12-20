@@ -10,11 +10,14 @@ import { CardRuntime, type Shared } from "./runtime.ts";
 import { deletePreset, exportLayout, importLayout, listPresets, loadLayout, saveLayout, savePreset, type Layout, type Preset } from "./storage.ts";
 import type { ClientModule, Recorder } from "./types.ts";
 
+/** The Android app's WebView says so in its user agent, and it needs no click before it will play. */
+const IN_APP = /LiveConsoleApp\//.test(navigator.userAgent);
+
 export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
   const tick = useMeta(meta);
   const [layout, setLayout] = useState<Layout>(() => loadLayout(localStorage));
   /** The user has clicked: browsers let the page make sound from then on. */
-  const [allowed, setAllowed] = useState(false);
+  const [allowed, setAllowed] = useState(IN_APP);
   const [editing, setEditing] = useState<CardConfig | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [presets, setPresets] = useState<Preset[]>(() => listPresets(localStorage));
