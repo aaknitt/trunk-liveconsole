@@ -9,6 +9,8 @@ all the time; turn its audio on to hear it, expand it to replay recent recording
 It is a static web app (an *interface*, not a plugin): the recorder serves it on its own port
 with listen access, and it needs nothing from the recorder's code.
 
+A lightweight wrapper app for Android that allows audio from the Live Console to keep laying when the screen goes to sleep can be found [here](https://github.com/aaknitt/trunk-liveconsole-android)
+
 ## Building and running
 
 ### Installing it (no server of your own)
