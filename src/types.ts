@@ -76,6 +76,8 @@ export interface EngineStatusLike {
 }
 
 export interface SystemRef {
+  /** Its number, the same across renames: what `listen` names it by, from Trunk Recorder Pro 0.8.3. */
+  id?: number;
   shortName: string;
   enabled?: boolean;
 }
@@ -95,7 +97,7 @@ export interface Recorder {
   // biome-ignore lint/suspicious/noExplicitAny: each message type has its own shape (protocol.ts)
   on(type: string, fn: (value: any) => void): () => void;
   /** `filters`: several at once (a client.js from before them ignores it, and the one `system` / `talkgroup` is what it asks for). Opus is asked for by client.js itself when it can. */
-  listen(filter: false | { system?: string | null; talkgroup?: number | null; filters?: { system?: string | null; talkgroup?: number | null }[] }): void;
+  listen(filter: false | { system?: string | number | null; talkgroup?: number | null; filters?: { system?: string | number | null; talkgroup?: number | null }[] }): void;
   /** What the recorder can do beyond recording (`hello.capabilities`): `audioOpus`, … (see `takesFilters`). */
   capabilities: string[];
   /** The costly topics to receive (`decode:<system>`: its patches among them); replaces the last, kept across reconnects. */
@@ -131,6 +133,8 @@ export interface LivePlayerOptions {
 export interface ClientModule {
   TrunkClient: new (opts?: { server?: string; token?: string }) => Recorder;
   LivePlayer: new (opts?: LivePlayerOptions) => LivePlayerLike;
+  /** Only in the client.js of a recorder whose `listen` names a system by its id (0.8.3 and later). */
+  systemId?: unknown;
   audioOut(): AudioContext;
   duration(seconds: number): string;
   mhz(hz: number): string;
