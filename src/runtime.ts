@@ -11,7 +11,7 @@
 // card's metadata comes from the shared `meta` connection and carries on.
 
 import type { PlayArbiter } from "./arbiter.ts";
-import { cardName, keyOf, listenWant, matchedKey, scanOptions, type CardConfig } from "./cards.ts";
+import { cardName, keyOf, listenWant, matchedKey, scanOptions, wantById, type CardConfig } from "./cards.ts";
 import { tgName } from "./format.ts";
 import { callTalkgroups, type PatchBook } from "./patches.ts";
 import { systemNameOf } from "./recorder.ts";
@@ -62,6 +62,7 @@ export class CardRuntime {
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<() => void>();
   private filter = "";
+  private offConfig: (() => void) | null = null;
   private muted = false;
   private order = 0;
   state: RuntimeState = { listening: false, current: null, held: null, skipped: [], canHold: false, replaying: null, replayError: null };
@@ -92,12 +93,7 @@ export class CardRuntime {
     else if (!levels.audio && this.audio) this.stopAudio();
     else if (this.audio) {
       // (Edited while on: ask for what it needs now.)
-      const want = listenWant(cfg, this.shared.book);
-      const f = JSON.stringify(want);
-      if (f !== this.filter) {
-        this.filter = f;
-        this.audio.listen(want);
-      }
+      this.ask();
     }
     this.syncArbiter();
     this.refresh();
@@ -188,9 +184,10 @@ export class CardRuntime {
     void this.player.resume().catch(() => {});
     const rec = new this.mod.TrunkClient();
     this.audio = rec;
-    const want = listenWant(this.cfg, this.shared.book);
-    this.filter = JSON.stringify(want);
-    rec.listen(want);
+    this.filter = "";
+    this.ask();
+    // (The systems' ids come with the config, which a card on from the start is ahead of.)
+    this.offConfig = this.meta.on("config", () => this.ask());
     rec.on("audio", (chunk: AudioChunk) => this.onChunk(chunk));
     this.timer = setInterval(() => {
       this.controller.tick(performance.now());
@@ -199,7 +196,21 @@ export class CardRuntime {
     this.set({ listening: true });
   }
 
+  /** Ask the recorder for the card's live audio, if that isn't what it was last asked for. */
+  private ask(): void {
+    const named = listenWant(this.cfg, this.shared.book);
+    const { systems = [], conventional = [] } = this.meta.config ?? {};
+    // A recorder from before 0.8.3 is asked by short name.
+    const want = this.mod.systemId ? wantById(named, (s) => [...systems, ...conventional].find((x) => x.shortName === s)?.id) : named;
+    const f = JSON.stringify(want);
+    if (f === this.filter) return;
+    this.filter = f;
+    this.audio?.listen(want);
+  }
+
   private stopAudio(): void {
+    this.offConfig?.();
+    this.offConfig = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     // (Closing the connection ends its listening: the recorder sends nothing more.)

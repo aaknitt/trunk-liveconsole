@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardName, listenFilter, listenWant, newCard, overReceives, scanOptions } from "./cards.ts";
+import { cardName, listenFilter, listenWant, newCard, overReceives, scanOptions, wantById } from "./cards.ts";
 import {
   LAYOUT_KEY,
   LAYOUT_VERSION,
@@ -53,6 +53,15 @@ describe("cards", () => {
     expect(listenWant(one)).toEqual({ system: "county", filters: [{ system: "county", talkgroup: 101 }, { system: "county", talkgroup: 202 }] });
     // One talkgroup has nothing to add.
     expect(listenWant(newCard("a", "single", [tg("county", 101)]))).toEqual({ system: "county", talkgroup: 101 });
+  });
+
+  it("names the systems by id for a recorder that wants that", () => {
+    const ids: Record<string, number> = { county: 3, city: 5 };
+    const byId = (c: Parameters<typeof listenWant>[0]) => wantById(listenWant(c), (s) => ids[s]);
+    expect(byId(newCard("a", "single", [tg("county", 101)]))).toEqual({ system: 3, talkgroup: 101 });
+    expect(byId(newCard("a", "scan", [tg("county", 101), tg("city", 7)]))).toEqual({ filters: [{ system: 3, talkgroup: 101 }, { system: 5, talkgroup: 7 }] });
+    // (Not every system's calls, for one that's gone.)
+    expect(byId(newCard("a", "single", [tg("gone", 1)]))).toEqual({ system: 0, talkgroup: 1 });
   });
 
   it("says when a card is sent more than it plays", () => {
