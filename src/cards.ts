@@ -108,6 +108,15 @@ export function listenWant(c: CardConfig, book?: PatchBook): ListenWant {
 }
 
 /**
+ * `want` with each system named by its id (`idOf`, by short name), as `listen` takes it from Trunk Recorder
+ * Pro 0.8.3. A system that isn't in the config is 0, no system's id.
+ */
+export function wantById(want: ListenWant, idOf: (system: string) => number | undefined) {
+  const byId = <T extends { system?: string }>(f: T) => ({ ...f, system: f.system === undefined ? undefined : (idOf(f.system) ?? 0) });
+  return { ...byId(want), ...(want.filters && { filters: want.filters.map(byId) }) };
+}
+
+/**
  * Which of a card's talkgroups a call is for: its own talkgroup `callTg` if the card has it, else
  * (a patched call) the best of the card's talkgroups among `tgs`, by priority. Null: not for this card.
  */
