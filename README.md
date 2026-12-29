@@ -46,9 +46,12 @@ for one run, without saving anything.
 - **Priority scan**: each talkgroup has a priority (set in the card's editor). A call from a
   higher-priority talkgroup cuts in on what's playing. Whether the interrupted call is picked up
   again if it is still on the air is a setting (**resume**).
-- **Audio on/off** is a real unsubscribe, not a mute: turning it off tells the recorder to stop
-  sending that card's audio and closes the connection. The card keeps its live display, which
-  comes from the shared metadata connection.
+- **Audio on/off** is a real unsubscribe, not a mute. On a recorder that takes `filters` (Opus /
+  listenFilters), every card with audio on shares **one** live-audio WebSocket: turning a card on
+  only updates that connection's filter list, so you don't pay again for the talkgroups / history /
+  units greeting or for a second copy of the status stream (important over Tailscale with many
+  cards). Turning the last card off closes the socket. Older recorders still get one socket per
+  card. The live display always comes from the shared metadata connection.
 - **Volume and pan**, per card, for live audio and replays alike (double-click the pan slider to
   centre it). **Mute all** at the top.
 - **A card that is playing is lit**: a green border while its sound is coming out of the page (live
@@ -121,12 +124,13 @@ either. So:
 
 - one **shared connection** carries the metadata for every card (the calls on the air about every
   half second, the recorder's recent calls, talkgroup and unit names);
-- each card whose audio is on has **its own audio connection**, opened when it is turned on and
-  closed when it is turned off. A single-talkgroup card asks for just that talkgroup. A scan
-  card asks for exactly its talkgroups when the recorder takes `filters`; against an older
-  recorder it asks for the system (or everything, across systems), and the talkgroups are
-  chosen in the browser, so it is sent more audio than it plays (the card says so). A card
-  with a standing patch widens to its whole system either way, to hear the patched call.
+- one **shared audio connection** (when the recorder takes `filters`) carries live audio for every
+  card whose audio is on: its `listen` is the union of those cards' talkgroups, updated in place
+  as cards turn on and off. Against an older recorder each card still has its own audio
+  connection. A scan card on an older recorder asks for the system (or everything, across
+  systems), and the talkgroups are chosen in the browser, so it is sent more audio than it plays
+  (the card says so). A card with a standing patch widens to its whole system either way, to hear
+  the patched call.
 - the audio is sent as **Opus** (about 12 kbit/s a call, a tenth of the PCM's 128) when the
   recorder has `audioOpus` and the browser can decode it with WebCodecs, which needs `https` or
   `localhost`. Otherwise it is PCM, as before; nothing to configure, and a card plays the same

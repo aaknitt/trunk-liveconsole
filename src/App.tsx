@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { AudioHub } from "./audioHub.ts";
 import { PlayArbiter } from "./arbiter.ts";
 import { MAX_CARDS, newCard, newId, reorder, systemsOf, type CardConfig } from "./cards.ts";
 import { Card } from "./components/Card.tsx";
@@ -22,8 +23,17 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [presets, setPresets] = useState<Preset[]>(() => listPresets(localStorage));
   const runtimes = useRef(new Map<string, CardRuntime>());
-  /** Who plays each call, and the patches standing: what the cards agree on so that a call is heard once. */
-  const shared = useRef<Shared>({ arbiter: new PlayArbiter(), book: new PatchBook() }).current;
+  /** Who plays each call, the patches standing, and the shared live-audio connection. */
+  const shared = useRef<Shared | null>(null);
+  if (!shared.current) {
+    const book = new PatchBook();
+    const idOf = (s: string) => {
+      const { systems = [], conventional = [] } = meta.config ?? {};
+      return [...systems, ...conventional].find((x) => x.shortName === s)?.id;
+    };
+    shared.current = { arbiter: new PlayArbiter(), book, hub: new AudioHub(mod, meta, idOf) };
+  }
+  const share = shared.current;
   /** A card being dragged to a new place: which, and which card (and side of it) it would go beside. */
   const [drag, setDrag] = useState<{ id: string; over: string | null; side: "before" | "after" } | null>(null);
   /** Counts changes to the patches, so that the cards ask for the audio they now need. */
@@ -33,7 +43,7 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
   const runtimeFor = (cfg: CardConfig): CardRuntime => {
     let rt = runtimes.current.get(cfg.id);
     if (!rt) {
-      rt = new CardRuntime(mod, meta, cfg, shared);
+      rt = new CardRuntime(mod, meta, cfg, share);
       runtimes.current.set(cfg.id, rt);
     }
     return rt;
@@ -66,15 +76,21 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
   useEffect(
     () =>
       meta.on("decodeDetail", (m: { system: string; patches?: Parameters<PatchBook["set"]>[1] }) => {
-        if (shared.book.set(m.system, m.patches ?? [])) setPatchVersion((v) => v + 1);
+        if (share.book.set(m.system, m.patches ?? [])) {
+          share.hub.refresh();
+          setPatchVersion((v) => v + 1);
+        }
       }),
     [],
   );
+  // Capabilities arrive with hello: switch between a shared audio socket and one-per-card.
+  useEffect(() => meta.on("connection", () => share.hub.refresh()), []);
 
   useEffect(
     () => () => {
       for (const rt of runtimes.current.values()) rt.dispose();
       runtimes.current.clear();
+      share.hub.dispose();
     },
     [],
   );
@@ -238,7 +254,7 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
               rt={runtimeFor(cfg)}
               meta={meta}
               tick={tick}
-              shared={shared}
+              shared={share}
               audioAllowed={allowed}
               compact={layout.compact}
               first={i === 0}

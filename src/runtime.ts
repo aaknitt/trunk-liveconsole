@@ -1,17 +1,17 @@
-// A card's sound: its own audio connection (opened only while its audio is on), the scan logic
-// that picks what plays, its volume and pan, and the replay of a recorded call. The card's face
-// (components/Card.tsx) shows what this reports and tells it what to do; none of the Web Audio
-// lives anywhere else.
+// A card's sound: live audio from the page's shared AudioHub (or, on an older recorder, its own
+// socket), the scan logic that picks what plays, its volume and pan, and the replay of a recorded
+// call. The card's face (components/Card.tsx) shows what this reports and tells it what to do;
+// none of the Web Audio lives anywhere else.
 //
-//   live audio  → audio connection (the recorder sends just this card's) → ScanController gate
-//               → LivePlayer → input gain (volume) → panner → the page's output
-//   a recording → <audio> element ────────────────────────────────────↗
+//   live audio  → AudioHub → ScanController gate → LivePlayer → input gain → panner → output
+//   a recording → <audio> element ─────────────────────────────────────────────────────↗
 //
-// Turning audio off closes the audio connection, so the recorder stops sending it at all; the
+// Turning audio off leaves the hub; when the last card leaves, the hub closes its socket. The
 // card's metadata comes from the shared `meta` connection and carries on.
 
+import type { AudioHub } from "./audioHub.ts";
 import type { PlayArbiter } from "./arbiter.ts";
-import { cardName, keyOf, listenWant, matchedKey, scanOptions, wantById, type CardConfig } from "./cards.ts";
+import { cardName, keyOf, listenWant, matchedKey, scanOptions, type CardConfig } from "./cards.ts";
 import { tgName } from "./format.ts";
 import { callTalkgroups, type PatchBook } from "./patches.ts";
 import { systemNameOf } from "./recorder.ts";
@@ -19,7 +19,7 @@ import { ScanController, tgKey } from "./scan.ts";
 import type { AudioChunk, CallEntry, ClientModule, LivePlayerLike, Recorder } from "./types.ts";
 
 export interface RuntimeState {
-  /** Its audio connection is open: the recorder is sending it live audio. */
+  /** Live audio is on: the hub (or this card's socket) is feeding it. */
   listening: boolean;
   /** The talkgroup (`system:number`) that has the audio now. */
   current: string | null;
@@ -38,10 +38,11 @@ export interface Levels {
   order: number;
 }
 
-/** What the cards of a page share: who plays each call, and the patches standing. */
+/** What the cards of a page share: who plays each call, the patches standing, and live audio. */
 export interface Shared {
   arbiter: PlayArbiter;
   book: PatchBook;
+  hub: AudioHub;
 }
 
 interface Output {
@@ -55,16 +56,14 @@ const TICK_MS = 250;
 
 export class CardRuntime {
   private controller: ScanController;
-  private audio: Recorder | null = null;
   private player: LivePlayerLike | null = null;
   private out: Output | null = null;
   private el: HTMLAudioElement | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<() => void>();
-  private filter = "";
-  private offConfig: (() => void) | null = null;
   private muted = false;
   private order = 0;
+  private audioOn = false;
   state: RuntimeState = { listening: false, current: null, held: null, skipped: [], canHold: false, replaying: null, replayError: null };
 
   constructor(
@@ -89,11 +88,11 @@ export class CardRuntime {
     this.order = levels.order;
     this.controller.configure(scanOptions(cfg));
     this.applyLevels();
-    if (levels.audio && !this.audio) this.startAudio();
-    else if (!levels.audio && this.audio) this.stopAudio();
-    else if (this.audio) {
-      // (Edited while on: ask for what it needs now.)
-      this.ask();
+    if (levels.audio && !this.audioOn) this.startAudio();
+    else if (!levels.audio && this.audioOn) this.stopAudio();
+    else if (this.audioOn) {
+      // (Edited while on, or patches changed: ask for what it needs now.)
+      this.shared.hub.set(this.cfg.id, () => listenWant(this.cfg, this.shared.book), (c) => this.onChunk(c));
     }
     this.syncArbiter();
     this.refresh();
@@ -182,13 +181,8 @@ export class CardRuntime {
     const out = this.ensureOutput();
     this.player = new this.mod.LivePlayer({ followCall: false, output: out.input });
     void this.player.resume().catch(() => {});
-    const rec = new this.mod.TrunkClient();
-    this.audio = rec;
-    this.filter = "";
-    this.ask();
-    // (The systems' ids come with the config, which a card on from the start is ahead of.)
-    this.offConfig = this.meta.on("config", () => this.ask());
-    rec.on("audio", (chunk: AudioChunk) => this.onChunk(chunk));
+    this.audioOn = true;
+    this.shared.hub.set(this.cfg.id, () => listenWant(this.cfg, this.shared.book), (c) => this.onChunk(c));
     this.timer = setInterval(() => {
       this.controller.tick(performance.now());
       this.refresh();
@@ -196,27 +190,11 @@ export class CardRuntime {
     this.set({ listening: true });
   }
 
-  /** Ask the recorder for the card's live audio, if that isn't what it was last asked for. */
-  private ask(): void {
-    const named = listenWant(this.cfg, this.shared.book);
-    const { systems = [], conventional = [] } = this.meta.config ?? {};
-    // A recorder from before 0.8.3 is asked by short name.
-    const want = this.mod.systemId ? wantById(named, (s) => [...systems, ...conventional].find((x) => x.shortName === s)?.id) : named;
-    const f = JSON.stringify(want);
-    if (f === this.filter) return;
-    this.filter = f;
-    this.audio?.listen(want);
-  }
-
   private stopAudio(): void {
-    this.offConfig?.();
-    this.offConfig = null;
+    this.shared.hub.remove(this.cfg.id);
+    this.audioOn = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    // (Closing the connection ends its listening: the recorder sends nothing more.)
-    this.audio?.listen(false);
-    this.audio?.close();
-    this.audio = null;
     this.player?.stop();
     this.player = null;
     this.controller.reset();
