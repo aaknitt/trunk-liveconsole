@@ -58,8 +58,8 @@ for one run, without saving anything.
   audio or a replay). Nothing else lights it, so you can see at a glance which cards are
   actually sending audio.
 - The display is the same size whatever it shows, so the grid doesn't jump. With a call on the
-  air it shows the talkgroup, a description, the talker on its own row (so a long alias isn't
-  cut off), then the talkgroup id, frequency and length.
+  air it shows the talkgroup, a description, and the talkgroup id, frequency, talker and length
+  (the talker column grows so a long alias isn't squeezed by four equal columns).
   With none on the air a one-talkgroup card shows its name and when it was last heard, and a scan
   card shows **SCANNING** (or **HELD**, or **AUDIO OFF**).
 - **Collapsed** shows the display, the scan controls (scan cards), and volume and pan.
