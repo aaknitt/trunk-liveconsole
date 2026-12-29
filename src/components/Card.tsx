@@ -290,7 +290,7 @@ function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boo
         {c.emergency && <span class="badge bad">EMERG</span>}
         {locked && <span class="badge warn">Encrypted</span>}
         {c.state === "monitoring" && <span class="badge warn" title={c.reason ?? ""}>Not recorded</span>}
-        {compact && patch && (
+        {patch && (
           <span class="badge warn" title={`Patched together: ${patch.join(", ")}`}>
             Patch ×{patch.length}
           </span>
@@ -307,7 +307,7 @@ function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boo
       {compact ? (
         // The talker shares the name's line; the description, TGID, MHz and length are left out.
         <div class="scan-main">
-          <span class="scan-label" title={`Talkgroup ${c.talkgroup} · ${mhzOf(c.freqHz)}`}>
+          <span class="scan-label" title={`Talkgroup ${c.talkgroup} · ${mhzOf(c.freqHz)}${sub.length ? ` · ${sub.join(" · ")}` : ""}`}>
             {c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`}
           </span>
           {talker && (
@@ -318,28 +318,22 @@ function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boo
         </div>
       ) : (
         <>
-          <div class="scan-label" title={`Talkgroup ${c.talkgroup}`}>
+          {/* Description lives in the name's tooltip: it mostly restates the alpha tag. The talker
+              gets the line under the name so a long alias isn't squeezed next to TGID / MHz. */}
+          <div class="scan-label" title={`Talkgroup ${c.talkgroup}${sub.length ? ` · ${sub.join(" · ")}` : ""}`}>
             {c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`}
           </div>
-          <div class="scan-sub">
-            {patch ? (
-              <span class="patch" title={`Patched together: ${patch.join(", ")}`}>
-                Patch: {patch.join(" + ")}
-              </span>
-            ) : (
-              sub.join(" · ")
-            )}
+          <div class={`scan-sub${talker ? " talker" : ""}`} title={talker || undefined}>
+            {talker || "\u00a0"}
           </div>
-          <Fields tgid={c.talkgroup} freq={c.freqHz} talker={talker} length={mmss(elapsed)} />
+          <Fields tgid={c.talkgroup} freq={c.freqHz} length={mmss(elapsed)} />
         </>
       )}
     </div>
   );
 }
 
-function Fields({ tgid, freq, talker, length }: { tgid: number; freq: number; talker: string; length: string }) {
-  // One row (the display's height is fixed): TGID / MHz / Length size to their content, Talker
-  // takes the rest so a long alias isn't squeezed by four equal columns.
+function Fields({ tgid, freq, length }: { tgid: number; freq: number; length: string }) {
   return (
     <dl class="scan-fields">
       <div>
@@ -349,12 +343,6 @@ function Fields({ tgid, freq, talker, length }: { tgid: number; freq: number; ta
       <div>
         <dt>MHz</dt>
         <dd class="mono" title={mhzOf(freq)}>{mhzOf(freq).replace(" MHz", "")}</dd>
-      </div>
-      <div class="talker">
-        <dt>Talker</dt>
-        <dd class="mono" title={talker}>
-          {talker || "—"}
-        </dd>
       </div>
       <div>
         <dt>Length</dt>

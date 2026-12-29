@@ -58,8 +58,8 @@ for one run, without saving anything.
   audio or a replay). Nothing else lights it, so you can see at a glance which cards are
   actually sending audio.
 - The display is the same size whatever it shows, so the grid doesn't jump. With a call on the
-  air it shows the talkgroup, a description, and the talkgroup id, frequency, talker and length
-  (the talker column grows so a long alias isn't squeezed by four equal columns).
+  air it shows the talkgroup name, the talker under it (the talkgroup's description is in the
+  name's tooltip), and the talkgroup id, frequency and length. A patch is a **Patch ×N** tag.
   With none on the air a one-talkgroup card shows its name and when it was last heard, and a scan
   card shows **SCANNING** (or **HELD**, or **AUDIO OFF**).
 - **Collapsed** shows the display, the scan controls (scan cards), and volume and pan.

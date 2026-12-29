@@ -115,11 +115,11 @@ code, .mono { font-family: var(--mono); font-size: 0.95em; }
 .scan-sys { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scan-label { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.15; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scan-sub { color: var(--muted); font-size: 13px; height: 18px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scan-fields { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px; margin: auto 0 0; }
+.scan-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: auto 0 0; }
 .scan-fields div { min-width: 0; }
-.scan-fields .talker { min-width: 4em; }
 .scan-fields dt { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
 .scan-fields dd { margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-sub.talker { color: var(--text); font-family: var(--mono); }
 
 .badge { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); letter-spacing: 0.06em; text-transform: uppercase; }
 .badge.bad { color: var(--bad); border-color: var(--bad); }
