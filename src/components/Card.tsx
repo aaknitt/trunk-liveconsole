@@ -338,8 +338,15 @@ function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boo
 }
 
 function Fields({ tgid, freq, talker, length }: { tgid: number; freq: number; talker: string; length: string }) {
+  // Talker gets a row of its own so a long alias isn't truncated by TGID / MHz / Length.
   return (
     <dl class="scan-fields">
+      <div class="talker">
+        <dt>Talker</dt>
+        <dd class="mono" title={talker}>
+          {talker || "—"}
+        </dd>
+      </div>
       <div>
         <dt>TGID</dt>
         <dd class="mono">{tgid}</dd>
@@ -347,12 +354,6 @@ function Fields({ tgid, freq, talker, length }: { tgid: number; freq: number; ta
       <div>
         <dt>MHz</dt>
         <dd class="mono" title={mhzOf(freq)}>{mhzOf(freq).replace(" MHz", "")}</dd>
-      </div>
-      <div>
-        <dt>Talker</dt>
-        <dd class="mono" title={talker}>
-          {talker || "—"}
-        </dd>
       </div>
       <div>
         <dt>Length</dt>
