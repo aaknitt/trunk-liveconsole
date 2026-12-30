@@ -78,11 +78,13 @@ for one run, without saving anything.
 - **Scan controls** (scan cards, always visible): one button that is **Hold** while scanning
   and **Scan** while held. Hold keeps the card on the talkgroup playing now, or one that played in
   the last 10 seconds (calls are short), and ignores the rest; it is greyed when there's nothing
-  to hold. **Skip TG** drops a nuisance talkgroup from the scan; nothing is asked of the recorder,
-  so nothing re-subscribes. A skip lasts until you press **Clear skips** (the button counts the
-  skipped talkgroups) or the ✕ on that talkgroup's tag in the expanded card (just that one).
-  Holding and scanning again, turning the card's audio off and on, and collapsing it all leave
-  skips alone; reloading the page clears them, and so does editing the card to drop the talkgroup.
+  to hold. The **Scan** / **PRI** badge becomes **HOLD** while held, so hold stays visible even
+  when a custom title occupies the main line. **Skip TG** drops a nuisance talkgroup from the
+  scan; nothing is asked of the recorder, so nothing re-subscribes. A skip lasts until you press
+  **Clear skips** (the button counts the skipped talkgroups) or the ✕ on that talkgroup's tag in
+  the expanded card (just that one). Holding and scanning again, turning the card's audio off and
+  on, and collapsing it all leave skips alone; reloading the page clears them, and so does editing
+  the card to drop the talkgroup.
 
 - **Order.** Drag a card by its grip (⋮⋮ at the left of its header) onto another: a bar shows
   which side it will land on. On a touch screen, where browsers don't drag like this, use

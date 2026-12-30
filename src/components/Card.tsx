@@ -97,8 +97,11 @@ export function Card(p: CardProps) {
         </span>
       )}
       {scanning && (
-        <span class="badge warn" title={cfg.mode === "priority" ? "Priority scan" : "Scan"}>
-          {MODE_LABEL[cfg.mode]}
+        <span
+          class={`badge warn${st.held ? " hold" : ""}`}
+          title={st.held ? "Held on one talkgroup" : cfg.mode === "priority" ? "Priority scan" : "Scan"}
+        >
+          {st.held ? "HOLD" : MODE_LABEL[cfg.mode]}
         </span>
       )}
     </>
