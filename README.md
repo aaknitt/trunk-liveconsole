@@ -57,22 +57,24 @@ for one run, without saving anything.
 - **A card that is playing is lit**: a green border while its sound is coming out of the page (live
   audio or a replay). Nothing else lights it, so you can see at a glance which cards are
   actually sending audio.
-- The display is the same size whatever it shows, so the grid doesn't jump. With a call on the
-  air it shows the talkgroup name, the talker under it (the talkgroup's description is in the
-  name's tooltip), and the talkgroup id, frequency and length. A patch is a **Patch ×N** tag.
+- The card header shows the **system short name** (hover for the card's title). The display's big
+  line is the card's title if you set one, otherwise the talkgroup name; on a scan card with no
+  title it shows **SCANNING** / **HELD** / … until a call is on the air, then the active talkgroup.
+  Under that, the talker (full width). Full mode also has TGID, frequency and length. A patch is a
+  **Patch ×N** tag. The talkgroup description is in the name's tooltip.
   With none on the air a one-talkgroup card shows its name and when it was last heard, and a scan
   card shows **SCANNING** (or **HELD**, or **AUDIO OFF**).
 - **Collapsed** shows the display, the scan controls (scan cards), and volume and pan.
   **Expanded** adds the card's recent recordings, newest first; press one to play it through the
   card's volume and pan.
 - **Compact** (**Layouts ▾ → Compact cards**) draws every card small, to fit more on a phone. It is
-  a setting of the layout, not of a card, so a saved layout or an exported file keeps it. The
-  display is two lines: the system and what is on the air (with a **Patch ×N** tag for a patch)
-  above the talkgroup name, with the talker at the right of the name's line. The description, TGID,
-  frequency, length and "last heard" are left out (the length is the clock in the top line, and the
-  talkgroup and frequency are in the name's tooltip). A held scan card still says where it is held.
-  Volume stays; **pan appears only when the card is expanded**. Spacing is tighter and the grip is
-  hidden on a touch screen. Three cards take about the room one full card does on a phone.
+  a setting of the layout, not of a card, so a saved layout or an exported file keeps it. The card
+  header shows the **system short name**; the display's big line is the card's title if set, else
+  the talkgroup name (or **SCANNING** / **HELD** / … on a scan card with no title). While a call is
+  on the air that line is the active talkgroup; the **talker** is a full-width row under it. TGID,
+  frequency, length and "last heard" are left out (the length is the clock in the top line). Volume
+  stays; **pan appears only when the card is expanded**. Spacing is tighter and the grip is hidden
+  on a touch screen.
 - **Scan controls** (scan cards, always visible): one button that is **Hold** while scanning
   and **Scan** while held. Hold keeps the card on the talkgroup playing now, or one that played in
   the last 10 seconds (calls are short), and ignores the rest; it is greyed when there's nothing

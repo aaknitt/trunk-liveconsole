@@ -87,7 +87,7 @@ export function Card(p: CardProps) {
           ? { cls: "off", text: "Not recording" }
           : null;
 
-  // Beside the system name in the display (the header has no room to spare, and must not wrap).
+  // Status and mode tags sit in the display's top line (the header shows the system short name).
   const tags = (
     <>
       {status && <span class={`scan-status ${status.cls}`}>{status.text}</span>}
@@ -139,7 +139,7 @@ export function Card(p: CardProps) {
         </span>
         <span class={`led${playing ? " blink" : ""}`} style={{ background: color, color }} aria-hidden="true" />
         <span class="card-title" title={name}>
-          {name}
+          {sys || name}
         </span>
         <button class={`audio-btn${cfg.audioOn ? " on" : ""}`} aria-pressed={cfg.audioOn} onClick={p.onToggleAudio} title={cfg.audioOn ? "Stop receiving this card's audio" : "Receive and play this card's audio"}>
           {cfg.audioOn ? "🔊 On" : "🔈 Off"}
@@ -217,41 +217,41 @@ function Display({ meta, cfg, view, st, scanning, tags, book, compact }: { compa
   const c = view.call;
   if (c) return <OnAir book={book} meta={meta} c={c} others={view.others} playing={st.listening && st.current !== null && callKeys(c.systemName, c, book).has(st.current)} tags={tags} compact={compact} />;
 
-  // Nothing on the air.
+  // Nothing on the air. The system short name is in the card header; the big line is the card's
+  // title if set, else the talkgroup name (or SCANNING / HELD / … on a scan card with no title).
   const last = view.last;
   const sys = last?.record.short_name ?? cfg.talkgroups[0]?.system ?? "";
+  const custom = cfg.title.trim();
   const lastText = last ? `Last heard ${timeOf(last.record.start_time_ms)}` : meta.connected ? "Waiting for a call…" : "Recorder not connected";
   let label: string;
   let state: "scanning" | "held" | "off" | null = null;
   let sub: string;
   if (scanning) {
-    state = st.held ? "held" : cfg.audioOn && st.listening ? "scanning" : "off";
-    label = st.held ? "HELD" : state === "scanning" ? "SCANNING" : cfg.audioOn ? "READY" : "AUDIO OFF";
+    const scanState: "scanning" | "held" | "off" = st.held ? "held" : cfg.audioOn && st.listening ? "scanning" : "off";
+    const scanLabel = st.held ? "HELD" : scanState === "scanning" ? "SCANNING" : cfg.audioOn ? "READY" : "AUDIO OFF";
+    // Custom title when idle; SCANNING / HELD / … only when there is no title.
+    label = custom || scanLabel;
+    state = custom ? null : scanState;
     sub = st.held ? `On ${splitName(meta, st.held)}` : last ? `Last: ${last.record.talkgroup_tag || `TG ${last.record.talkgroup}`} · ${timeOf(last.record.start_time_ms)}` : `${cfg.talkgroups.length} talkgroups`;
   } else {
-    label = tgName(meta, cfg.talkgroups[0].system, cfg.talkgroups[0].tg);
+    label = custom || tgName(meta, cfg.talkgroups[0].system, cfg.talkgroups[0].tg);
     sub = lastText;
   }
+  const color = systemColor(sys);
   if (compact) {
-    // Two lines: no "last heard" (a card says what is on the air, or that it is waiting), and a
-    // held scan card still says where it is held.
+    // Top line: LED + tags (system is in the header). Main line + talker/held row under it.
     return (
       <div class="scan-display compact idle">
         <div class="scan-top">
-          <span class="led" style={{ background: systemColor(sys), color: systemColor(sys) }} aria-hidden="true" />
-          <span class="scan-sys">{sys}</span>
+          <span class="led" style={{ background: color, color }} aria-hidden="true" />
           <span class="spacer" />
           {tags}
         </div>
-        <div class="scan-main">
-          <span class={`scan-label${state ? ` state ${state}` : ""}`} title={label}>
-            {label}
-          </span>
-          {st.held && (
-            <span class="scan-talker" title={sub}>
-              {sub}
-            </span>
-          )}
+        <div class={`scan-label${state ? ` state ${state}` : ""}`} title={label}>
+          {label}
+        </div>
+        <div class="scan-sub talker" title={st.held ? sub : undefined}>
+          {st.held ? sub : "\u00a0"}
         </div>
       </div>
     );
@@ -259,8 +259,7 @@ function Display({ meta, cfg, view, st, scanning, tags, book, compact }: { compa
   return (
     <div class="scan-display idle">
       <div class="scan-top">
-        <span class="led" style={{ background: systemColor(sys), color: systemColor(sys) }} aria-hidden="true" />
-        <span class="scan-sys">{sys}</span>
+        <span class="led" style={{ background: color, color }} aria-hidden="true" />
         <span class="spacer" />
         {tags}
       </div>
@@ -282,11 +281,13 @@ function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boo
   const patch = tgs.length > 1 ? tgs.map((t) => (t === c.talkgroup && c.alphaTag) || tgName(meta, c.systemName, t)) : null;
   const color = systemColor(c.systemName);
   const talker = talkerOf(meta, c);
+  // On the air the big line is always this talkgroup (a scan card's custom title waits until idle).
+  const label = c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`;
+  const labelTitle = `Talkgroup ${c.talkgroup}${sub.length ? ` · ${sub.join(" · ")}` : ""}${compact ? ` · ${mhzOf(c.freqHz)}` : ""}`;
   return (
     <div class={`scan-display${compact ? " compact" : ""}${c.emergency ? " emergency" : ""}`}>
       <div class="scan-top">
         <span class={`led${playing ? " blink" : ""}`} style={{ background: color, color }} aria-hidden="true" />
-        <span class="scan-sys">{c.systemName}</span>
         {c.emergency && <span class="badge bad">EMERG</span>}
         {locked && <span class="badge warn">Encrypted</span>}
         {c.state === "monitoring" && <span class="badge warn" title={c.reason ?? ""}>Not recorded</span>}
@@ -304,31 +305,13 @@ function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boo
         )}
         <span class="mono muted">{mmss(elapsed)}</span>
       </div>
-      {compact ? (
-        // The talker shares the name's line; the description, TGID, MHz and length are left out.
-        <div class="scan-main">
-          <span class="scan-label" title={`Talkgroup ${c.talkgroup} · ${mhzOf(c.freqHz)}${sub.length ? ` · ${sub.join(" · ")}` : ""}`}>
-            {c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`}
-          </span>
-          {talker && (
-            <span class="scan-talker" title={`Talker ${talker}`}>
-              {talker}
-            </span>
-          )}
-        </div>
-      ) : (
-        <>
-          {/* Description lives in the name's tooltip: it mostly restates the alpha tag. The talker
-              gets the line under the name so a long alias isn't squeezed next to TGID / MHz. */}
-          <div class="scan-label" title={`Talkgroup ${c.talkgroup}${sub.length ? ` · ${sub.join(" · ")}` : ""}`}>
-            {c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`}
-          </div>
-          <div class={`scan-sub${talker ? " talker" : ""}`} title={talker || undefined}>
-            {talker || "\u00a0"}
-          </div>
-          <Fields tgid={c.talkgroup} freq={c.freqHz} length={mmss(elapsed)} />
-        </>
-      )}
+      <div class="scan-label" title={labelTitle}>
+        {label}
+      </div>
+      <div class={`scan-sub${talker ? " talker" : ""}`} title={talker || undefined}>
+        {talker || "\u00a0"}
+      </div>
+      {!compact && <Fields tgid={c.talkgroup} freq={c.freqHz} length={mmss(elapsed)} />}
     </div>
   );
 }
