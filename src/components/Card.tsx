@@ -39,6 +39,11 @@ export interface CardProps {
   last: boolean;
   /** The layout's compact setting: a smaller card, to fit more on a phone. */
   compact: boolean;
+  /**
+   * Show live on-air metadata even when this card's audio is off
+   * (hub "Active cards only" unchecked → interest still flows).
+   */
+  showLiveMeta?: boolean;
 }
 
 /** What a dragged card carries, so that only a card (not a file or some text) is dropped on one. */
@@ -125,6 +130,8 @@ export function Card(p: CardProps) {
   const { arbiter, book } = p.shared;
   const now = performance.now();
   const calls = snap.calls.map(asCallView);
+  // Live face: audio-on cards always; audio-off only when the layout asked for meta on idle cards.
+  const showLive = st.listening || !!p.showLiveMeta;
   const elsewhere = new Map<number, string>();
   if (st.listening && !st.replaying) {
     for (const c of calls) {
@@ -134,8 +141,7 @@ export function Card(p: CardProps) {
       if (other) elsewhere.set(c.id, arbiter.name(other));
     }
   }
-  // Audio-off cards must not show On Air from a shared live feed (hub) or idle noise.
-  const view = liveView(cfg, st.listening ? calls : [], rows, skipped, st.listening ? st.current : null, {
+  const view = liveView(cfg, showLive ? calls : [], rows, skipped, st.listening ? st.current : null, {
     book,
     exclude: scanning ? new Set(elsewhere.keys()) : undefined,
   });

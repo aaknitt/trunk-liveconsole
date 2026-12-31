@@ -191,7 +191,7 @@ export function App({ host }: { host: ConsoleHost }) {
                     role="menuitem"
                     aria-checked={layout.activeOnly !== false}
                     onClick={() => (close(), setLayout({ ...layout, activeOnly: layout.activeOnly === false }))}
-                    title="When on, only cards with Audio on get live calls, history and patches — saves bandwidth"
+                    title="When on, only cards with Audio on get live on-air metadata (saves bandwidth). Uncheck to show who's talking on idle cards too."
                   >
                     {layout.activeOnly !== false ? "✓ Active cards only" : "Active cards only"}
                   </button>
@@ -314,6 +314,7 @@ export function App({ host }: { host: ConsoleHost }) {
               shared={share}
               audioAllowed={allowed}
               compact={layout.compact}
+              showLiveMeta={layout.activeOnly === false}
               first={i === 0}
               last={i === layout.cards.length - 1}
               onChange={(patch) => update(cfg.id, patch)}
