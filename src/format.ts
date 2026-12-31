@@ -1,5 +1,6 @@
 // Small helpers for showing what the recorder says. Pure.
 
+import type { HostLiveSnapshot } from "./host.ts";
 import type { CallEntry, CallView, Recorder } from "./types.ts";
 
 /** A system's colour: the same one every time, from the categorical set the recorder's own pages use. */
@@ -29,6 +30,13 @@ export function unitLabel(meta: Recorder, system: string, unit: number, tag = ""
 export function talkerOf(meta: Recorder, c: CallView): string {
   const unit = c.sources.at(-1);
   return unit === undefined ? "" : unitLabel(meta, c.systemName, unit);
+}
+
+/** Who is talking: the last radio's name from the live snapshot, else its id. */
+export function hostTalker(snap: HostLiveSnapshot, call: { systemName: string; sources: number[] }): string {
+  const unit = call.sources.at(-1);
+  if (unit === undefined) return "";
+  return snap.units[call.systemName]?.[String(unit)] || String(unit);
 }
 
 /** The label of a recorded call: its talkgroup's name. */

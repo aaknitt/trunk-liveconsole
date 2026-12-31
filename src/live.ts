@@ -21,9 +21,15 @@ export interface LiveView {
  */
 export function entryKey(keys: ReadonlyMap<string, number> | ReadonlySet<string>, e: CallEntry): string | null {
   const system = e.record.short_name ?? "";
-  const own = tgKey(system, e.record.talkgroup);
-  if (keys.has(own)) return own;
-  for (const t of e.record.patched_talkgroups ?? []) if (keys.has(tgKey(system, t))) return tgKey(system, t);
+  const recorder = e.recorder;
+  const candidates = (tg: number) => {
+    const plain = tgKey(system, tg);
+    return recorder ? [tgKey(system, tg, recorder), plain] : [plain];
+  };
+  for (const k of candidates(e.record.talkgroup)) if (keys.has(k)) return k;
+  for (const t of e.record.patched_talkgroups ?? []) {
+    for (const k of candidates(t)) if (keys.has(k)) return k;
+  }
   return null;
 }
 
@@ -44,7 +50,13 @@ export function liveView(cfg: CardConfig, calls: readonly CallView[], history: r
   const book = opts.book ?? noPatches;
   const rank = (key: string) => (cfg.mode === "priority" ? (keys.get(key) ?? 0) : 0);
   const onAir = calls
-    .map((call) => ({ call, key: matchedKey(cfg, call.systemName, call.talkgroup, callTalkgroups(call.systemName, call, book)) }))
+    .map((call) => {
+      const recorder = call.recorder ?? cfg.talkgroups[0]?.recorder;
+      return {
+        call,
+        key: matchedKey(cfg, call.systemName, call.talkgroup, callTalkgroups(call.systemName, call, book, recorder), recorder),
+      };
+    })
     .filter((x): x is { call: CallView; key: string } => x.key !== null && !skipped.has(x.key) && !opts.exclude?.has(x.call.id))
     .sort((a, b) => {
       // The one playing, then a call that's recorded (it has audio), then the best, then the longest on the air.

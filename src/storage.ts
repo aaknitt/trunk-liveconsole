@@ -18,6 +18,11 @@ export interface Layout {
   muted: boolean;
   /** Cards drawn small, to fit more on a phone: a setting of the layout, so a saved layout keeps it. */
   compact: boolean;
+  /**
+   * Hub: only request live/history/patches for cards with Audio on. Default true.
+   * Ignored on a single-recorder TRP interface.
+   */
+  activeOnly: boolean;
 }
 
 export interface Preset {
@@ -38,7 +43,21 @@ export const LAYOUT_KEY = "liveconsole.layout";
 export const PRESETS_KEY = "liveconsole.presets";
 export const MAX_PRESETS = 50;
 
-export const emptyLayout = (): Layout => ({ version: LAYOUT_VERSION, cards: [], muted: false, compact: false });
+/**
+ * Namespace layout/presets keys per hub user so cards stay private.
+ * Anonymous / auth-off keeps the shared keys.
+ */
+export function scopedKv(base: KV, userId: string | null | undefined): KV {
+  if (!userId) return base;
+  const prefix = `liveconsole.u.${userId}.`;
+  return {
+    getItem: (key) => base.getItem(prefix + key),
+    setItem: (key, value) => base.setItem(prefix + key, value),
+    removeItem: (key) => base.removeItem(prefix + key),
+  };
+}
+
+export const emptyLayout = (): Layout => ({ version: LAYOUT_VERSION, cards: [], muted: false, compact: false, activeOnly: true });
 
 export type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -51,7 +70,13 @@ function readTg(x: unknown): CardTg | null {
   if (!isObj(x) || typeof x.system !== "string" || !x.system) return null;
   const tg = x.tg;
   if (typeof tg !== "number" || !Number.isInteger(tg) || tg < 0) return null;
-  return { system: x.system, tg, priority: Math.round(num(x.priority, 1, 9, DEFAULT_PRIORITY)) };
+  const recorder = typeof x.recorder === "string" && x.recorder ? x.recorder : undefined;
+  return {
+    ...(recorder ? { recorder } : {}),
+    system: x.system,
+    tg,
+    priority: Math.round(num(x.priority, 1, 9, DEFAULT_PRIORITY)),
+  };
 }
 
 function readCard(x: unknown, taken: Set<string>): CardConfig | null {
@@ -61,7 +86,7 @@ function readCard(x: unknown, taken: Set<string>): CardConfig | null {
   const talkgroups: CardTg[] = [];
   for (const t of Array.isArray(x.talkgroups) ? x.talkgroups : []) {
     const tg = readTg(t);
-    const k = tg && `${tg.system}:${tg.tg}`;
+    const k = tg && `${tg.recorder ?? ""}|${tg.system}:${tg.tg}`;
     if (tg && k && !seen.has(k)) {
       seen.add(k);
       talkgroups.push(tg);
@@ -103,7 +128,17 @@ export function readLayout(raw: unknown): Read<Layout> & { skipped?: number } {
     if (card) cards.push(card);
     else skipped++;
   }
-  return { ok: true, value: { version: LAYOUT_VERSION, cards, muted: bool(raw.muted, false), compact: bool(raw.compact, false) }, skipped };
+  return {
+    ok: true,
+    value: {
+      version: LAYOUT_VERSION,
+      cards,
+      muted: bool(raw.muted, false),
+      compact: bool(raw.compact, false),
+      activeOnly: raw.activeOnly !== false,
+    },
+    skipped,
+  };
 }
 
 function parse(text: string | null): unknown {

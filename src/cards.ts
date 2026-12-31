@@ -5,8 +5,10 @@ import { tgKey, type CardMode, type ScanOptions } from "./scan.ts";
 
 export type { CardMode };
 
-/** One talkgroup of a card, by its system's short name and number. */
+/** One talkgroup of a card, by its system's short name and number (and recorder on a hub). */
 export interface CardTg {
+  /** Hub only: which upstream recorder. Omitted on a single-recorder TRP interface. */
+  recorder?: string;
   system: string;
   tg: number;
   /** Priority scan: higher is heard first. */
@@ -34,7 +36,7 @@ export interface CardConfig {
 export const DEFAULT_PRIORITY = 5;
 export const MAX_CARDS = 24;
 
-export const keyOf = (t: CardTg) => tgKey(t.system, t.tg);
+export const keyOf = (t: CardTg) => tgKey(t.system, t.tg, t.recorder);
 
 export const isScan = (c: Pick<CardConfig, "mode">) => c.mode !== "single";
 
@@ -73,21 +75,24 @@ export function systemsOf(c: CardConfig): string[] {
  * card whose talkgroup is in a patch standing now asks for its whole system while it stands,
  * and picks its calls out here.
  */
-export function listenFilter(c: CardConfig, book?: PatchBook): { system?: string; talkgroup?: number } {
+export function listenFilter(c: CardConfig, book?: PatchBook): { recorder?: string; system?: string; talkgroup?: number } {
   const systems = systemsOf(c);
+  const recorder = c.talkgroups[0]?.recorder;
   if (c.talkgroups.length === 1) {
     const t = c.talkgroups[0];
-    return book?.has(t.system, t.tg) ? { system: t.system } : { system: t.system, talkgroup: t.tg };
+    const base = book?.has(t.system, t.tg, t.recorder) ? { system: t.system } : { system: t.system, talkgroup: t.tg };
+    return recorder ? { recorder, ...base } : base;
   }
-  if (systems.length === 1) return { system: systems[0] };
-  return {};
+  if (systems.length === 1) return recorder ? { recorder, system: systems[0] } : { system: systems[0] };
+  return recorder ? { recorder } : {};
 }
 
 /** What `listen` is given: the one system / talkgroup an older recorder reads, and `filters` for one that takes several. */
 export interface ListenWant {
+  recorder?: string;
   system?: string;
   talkgroup?: number;
-  filters?: { system: string; talkgroup?: number }[];
+  filters?: { recorder?: string; system: string; talkgroup?: number }[];
 }
 
 /**
@@ -100,11 +105,37 @@ export interface ListenWant {
  */
 export function listenWant(c: CardConfig, book?: PatchBook): ListenWant {
   const legacy = listenFilter(c, book);
-  if (c.talkgroups.length < 2) return legacy;
-  const whole = new Set(c.talkgroups.filter((t) => book?.has(t.system, t.tg)).map((t) => t.system));
-  const filters = [...whole].map((system) => ({ system }));
-  for (const t of c.talkgroups) if (!whole.has(t.system)) filters.push({ system: t.system, talkgroup: t.tg } as { system: string; talkgroup?: number });
+  const recorders = new Set(c.talkgroups.map((t) => t.recorder).filter(Boolean));
+  // Several talkgroups, or one card spanning several hub recorders: emit an exact filter list.
+  if (c.talkgroups.length < 2 && recorders.size <= 1) return legacy;
+  const whole = new Set(
+    c.talkgroups.filter((t) => book?.has(t.system, t.tg, t.recorder)).map((t) => `${t.recorder ?? ""}|${t.system}`),
+  );
+  const filters: { recorder?: string; system: string; talkgroup?: number }[] = [];
+  const seen = new Set<string>();
+  for (const t of c.talkgroups) {
+    const sk = `${t.recorder ?? ""}|${t.system}`;
+    if (whole.has(sk)) {
+      if (seen.has(sk)) continue;
+      seen.add(sk);
+      filters.push(t.recorder ? { recorder: t.recorder, system: t.system } : { system: t.system });
+    } else {
+      const k = keyOf(t);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      filters.push(
+        t.recorder
+          ? { recorder: t.recorder, system: t.system, talkgroup: t.tg }
+          : { system: t.system, talkgroup: t.tg },
+      );
+    }
+  }
   return { ...legacy, filters };
+}
+
+/** Distinct recorder ids on a card (hub). Empty when none are set. */
+export function recordersOf(c: CardConfig): string[] {
+  return [...new Set(c.talkgroups.map((t) => t.recorder).filter((r): r is string => !!r))];
 }
 
 /**
@@ -120,11 +151,20 @@ export function wantById(want: ListenWant, idOf: (system: string) => number | un
  * Which of a card's talkgroups a call is for: its own talkgroup `callTg` if the card has it, else
  * (a patched call) the best of the card's talkgroups among `tgs`, by priority. Null: not for this card.
  */
-export function matchedKey(c: CardConfig, system: string, callTg: number, tgs: ReadonlySet<number>): string | null {
-  const own = c.talkgroups.find((t) => t.system === system && t.tg === callTg);
+export function matchedKey(
+  c: CardConfig,
+  system: string,
+  callTg: number,
+  tgs: ReadonlySet<number>,
+  recorder?: string,
+): string | null {
+  const sameRec = (t: CardTg) => (recorder ? t.recorder === recorder : !t.recorder || t.recorder === recorder);
+  const own = c.talkgroups.find((t) => sameRec(t) && t.system === system && t.tg === callTg);
   if (own) return keyOf(own);
   let best: CardTg | null = null;
-  for (const t of c.talkgroups) if (t.system === system && tgs.has(t.tg) && (!best || t.priority > best.priority)) best = t;
+  for (const t of c.talkgroups) {
+    if (sameRec(t) && t.system === system && tgs.has(t.tg) && (!best || t.priority > best.priority)) best = t;
+  }
   return best ? keyOf(best) : null;
 }
 

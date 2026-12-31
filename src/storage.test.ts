@@ -29,6 +29,7 @@ function sample(): Layout {
     version: LAYOUT_VERSION,
     muted: true,
     compact: true,
+    activeOnly: true,
     cards: [
       { ...newCard("a", "single", [tg("county", 101)], "Fire dispatch"), volume: 0.5, pan: -0.5, audioOn: true, collapsed: false },
       newCard("b", "priority", [tg("county", 101, 2), tg("county", 202, 8), tg("city", 7)], ""),

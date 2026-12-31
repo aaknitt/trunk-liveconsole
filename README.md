@@ -9,6 +9,10 @@ all the time; turn its audio on to hear it, expand it to replay recent recording
 It is a static web app (an *interface*, not a plugin): the recorder serves it on its own port
 with listen access, and it needs nothing from the recorder's code.
 
+The same UI package also powers the [Live Console Hub](https://github.com/aaknitt/trunk-liveconsole-hub)
+listen page: a thin **Host** adapter talks to either Trunk Recorder Pro (`TrpHost`) or the hub
+(`HubHost`). Cards, scan, arbiter, patches, and layouts live once in this repo.
+
 A lightweight wrapper app for Android that allows audio from the Live Console to keep laying when the screen goes to sleep can be found [here](https://github.com/aaknitt/trunk-liveconsole-android)
 
 ## Building and running
@@ -38,6 +42,12 @@ the recorder installs. `npm run package` makes the same files in `release/` to l
 recorder on `127.0.0.1:8080` (`RECORDER=host:port npm run dev` for another). `npm test` runs the
 unit tests (the scan logic, live display, saved layouts). `trunk-pro --ui dist` serves a build
 for one run, without saving anything.
+
+**Shared package.** `src/index.ts` exports the console for the hub (`App`, `ConsoleHost`,
+`TrpHost`, scan/arbiter/storage, …). The hub depends on this repo via
+`file:../trunk-liveconsole` (sibling checkout). Flavor-specific behaviour is gated by
+`host.features` (multi-recorder, Admin link, Active cards only, recording phase, …). On the hub,
+scan and priority cards may include talkgroups from more than one recorder.
 
 ## A card
 
@@ -109,8 +119,8 @@ for one run, without saving anything.
 
 The cards on screen are saved in the browser as you change them and come back on the next visit.
 **Layouts** also keeps named layouts (up to 50) to switch between, and exports and imports a
-layout as a JSON file, to move it to another browser or share it. A layout is its cards, whether
-all are muted, and whether they are compact. A saved layout has a version;
+layout as a JSON file, to move it to another browser or share it. A layout is its cards, whether all are muted, whether they are compact, and (on the hub) whether
+**Active cards only** is on. A saved layout has a version;
 one from a newer console is refused rather than half-read, and anything read is checked and
 clamped before use (see `src/storage.ts`).
 

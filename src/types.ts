@@ -7,6 +7,8 @@ export interface CallView {
   id: number;
   system: number;
   systemName: string;
+  /** Hub: which upstream recorder this call came from (scan cards may mix recorders). */
+  recorder?: string;
   site?: string;
   talkgroup: number;
   alphaTag: string;
@@ -51,6 +53,8 @@ export interface CallEntry {
   record: CallRecord;
   /** false: its audio isn't kept (or is about to go). Absent: kept. */
   audio?: boolean;
+  /** Hub: which upstream recorder holds this call. */
+  recorder?: string;
 }
 
 /** One talkgroup as `TrunkClient.talkgroups()` gives it. */

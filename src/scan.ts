@@ -11,7 +11,7 @@
 //     it stays dropped until its next call), else the best of what's waiting plays.
 //
 // A call is on the air while its audio keeps arriving, so this follows the chunks and never needs
-// the recorder's list of calls. Talkgroups are `<system short name>:<number>` (`tgKey`).
+// the recorder's list of calls. Talkgroups are `system:tg`, or `recorder|system|tg` on a hub.
 
 export type CardMode = "single" | "scan" | "priority";
 
@@ -36,10 +36,23 @@ export interface Decision {
   cut: boolean;
 }
 
-export const tgKey = (system: string, talkgroup: number) => `${system}:${talkgroup}`;
+/** Talkgroup key: `system:tg` (TRP), or `recorder|system|tg` when a recorder id is set (hub). */
+export const tgKey = (system: string, talkgroup: number, recorder?: string) =>
+  recorder ? `${recorder}|${system}|${talkgroup}` : `${system}:${talkgroup}`;
 
-/** A talkgroup key's system and number. */
-export function splitKey(key: string): { system: string; talkgroup: number } {
+/** A talkgroup key's parts. */
+export function splitKey(key: string): { recorder?: string; system: string; talkgroup: number } {
+  const pipe = key.indexOf("|");
+  if (pipe >= 0) {
+    const last = key.lastIndexOf("|");
+    if (last > pipe) {
+      return {
+        recorder: key.slice(0, pipe),
+        system: key.slice(pipe + 1, last),
+        talkgroup: Number(key.slice(last + 1)),
+      };
+    }
+  }
   const i = key.lastIndexOf(":");
   return { system: key.slice(0, i), talkgroup: Number(key.slice(i + 1)) };
 }

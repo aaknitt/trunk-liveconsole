@@ -1,8 +1,31 @@
 import { useEffect, useState } from "preact/hooks";
 import type { CardConfig } from "./cards.ts";
+import type { ConsoleHost } from "./host.ts";
 import { recentQueries } from "./recents.ts";
 import type { CardRuntime, RuntimeState } from "./runtime.ts";
 import type { CallEntry, Recorder } from "./types.ts";
+
+/** Re-render when the host's catalog / live / connection changes. */
+export function useHost(host: ConsoleHost): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const bump = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        setN((x) => x + 1);
+      });
+    };
+    const off = host.subscribe(bump);
+    bump();
+    return () => {
+      off();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [host]);
+  return n;
+}
 
 /**
  * A number that changes whenever the recorder's state does (the calls on the air about twice a
@@ -46,24 +69,24 @@ export interface Fetched {
 }
 
 /**
- * A card's recent calls from the recorder's call store, asked when the card appears (and again if
- * its talkgroups change, or the connection comes back). The call it was last heard on shows even
- * when the card is collapsed; calls recorded since come from the connection's own list.
+ * A card's recent calls from the host (or recorder), asked when the card appears (and again if
+ * its talkgroups change, or the connection comes back).
  */
-export function useFetchedRecents(meta: Recorder, cfg: CardConfig): Fetched {
+export function useFetchedRecents(host: ConsoleHost, cfg: CardConfig): Fetched {
   const [got, setGot] = useState<Fetched>({ entries: [], error: null, loading: true });
   const asked = JSON.stringify(recentQueries(cfg));
-  const connected = meta.connected;
+  const connected = host.connected;
   useEffect(() => {
     if (!connected) return;
     let live = true;
     setGot((g) => ({ ...g, loading: true }));
-    void Promise.all((JSON.parse(asked) as Parameters<Recorder["queryCalls"]>[0][]).map((q) => meta.queryCalls(q))).then((answers) => {
+    const qs = JSON.parse(asked) as { system?: string; talkgroup?: number; recorder?: string; limit?: number }[];
+    void Promise.all(qs.map((q) => host.queryCalls(q))).then((answers) => {
       if (live) setGot({ entries: answers.flatMap((a) => a.entries), error: answers.find((a) => a.error)?.error ?? null, loading: false });
     });
     return () => {
       live = false;
     };
-  }, [meta, asked, connected]);
+  }, [host, asked, connected]);
   return got;
 }

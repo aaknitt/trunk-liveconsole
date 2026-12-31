@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { App } from "./App.tsx";
+import { TrpHost } from "./hosts/trp.ts";
 import { loadClient } from "./recorder.ts";
 import "./styles.css";
 
@@ -8,7 +9,8 @@ const root = document.getElementById("app")!;
 async function boot() {
   try {
     const mod = await loadClient();
-    render(<App mod={mod} meta={new mod.TrunkClient()} />, root);
+    const meta = new mod.TrunkClient();
+    render(<App host={new TrpHost(mod, meta)} />, root);
   } catch (e) {
     render(
       <div class="app">

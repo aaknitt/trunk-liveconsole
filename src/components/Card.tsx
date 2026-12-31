@@ -1,22 +1,23 @@
 import type { ComponentChildren } from "preact";
 import { useMemo } from "preact/hooks";
-import { cardName, isScan, keyOf, matchedKey, overReceives, systemsOf, takesFilters, type CardConfig } from "../cards.ts";
-import { mhzOf, mmss, systemColor, talkerOf, timeOf, tgName } from "../format.ts";
+import { cardName, isScan, keyOf, matchedKey, overReceives, recordersOf, systemsOf, type CardConfig } from "../cards.ts";
+import { hostTalker, mhzOf, mmss, systemColor, timeOf } from "../format.ts";
+import type { ConsoleHost, HostLiveCall, HostLiveSnapshot, HostTalkgroup } from "../host.ts";
 import { useFetchedRecents, useRuntime } from "../hooks.ts";
 import { liveView } from "../live.ts";
 import { callKeys, callTalkgroups, type PatchBook } from "../patches.ts";
 import { mergeRecents } from "../recents.ts";
 import type { CardRuntime, Shared } from "../runtime.ts";
 import { splitKey } from "../scan.ts";
-import type { CallView, Recorder } from "../types.ts";
+import type { CallEntry, CallView } from "../types.ts";
 import { Menu } from "./Menu.tsx";
 import { Recents } from "./Recents.tsx";
 
 export interface CardProps {
   cfg: CardConfig;
   rt: CardRuntime;
-  meta: Recorder;
-  /** Changes as the recorder's state does: render again. */
+  host: ConsoleHost;
+  /** Changes as the host's state does: render again. */
   tick: number;
   /** What the cards agree on: who plays each call, and the patches standing. */
   shared: Shared;
@@ -45,31 +46,119 @@ const DRAG_TYPE = "application/x-liveconsole-card";
 
 const MODE_LABEL = { single: "", scan: "Scan", priority: "PRI" } as const;
 
+function asCallView(c: HostLiveCall): CallView {
+  return {
+    id: c.id,
+    system: 0,
+    systemName: c.system,
+    ...(c.recorder ? { recorder: c.recorder } : {}),
+    talkgroup: c.talkgroup,
+    alphaTag: c.alphaTag ?? "",
+    freqHz: c.freqHz ?? 0,
+    analog: false,
+    state: c.state === "monitoring" ? "monitoring" : "recording",
+    reason: c.reason ?? null,
+    encrypted: !!c.encrypted,
+    decrypted: !!c.decrypted,
+    emergency: !!c.emergency,
+    startS: c.startS ?? 0,
+    sources: c.sources,
+    patched: c.patched?.map((p) => ({ talkgroup: p.talkgroup, alphaTag: p.alphaTag ?? "" })),
+  };
+}
+
+/** Live calls (and units) for every recorder this card follows. */
+function liveForCard(host: ConsoleHost, cfg: CardConfig): HostLiveSnapshot {
+  const recs = recordersOf(cfg);
+  if (recs.length === 0) return host.live();
+  if (recs.length === 1) return host.live(recs[0]);
+  const calls: HostLiveCall[] = [];
+  const units: Record<string, Record<string, string>> = {};
+  let nowS = 0;
+  for (const r of recs) {
+    const snap = host.live(r);
+    nowS = Math.max(nowS, snap.nowS);
+    for (const c of snap.calls) calls.push({ ...c, recorder: c.recorder ?? r });
+    for (const [sys, map] of Object.entries(snap.units)) {
+      units[sys] = { ...(units[sys] ?? {}), ...map };
+    }
+  }
+  return { nowS, calls, units };
+}
+
+function historyForCard(host: ConsoleHost, cfg: CardConfig): CallEntry[] {
+  const recs = recordersOf(cfg);
+  if (recs.length === 0) return host.history();
+  if (recs.length === 1) return host.history(recs[0]);
+  const out: CallEntry[] = [];
+  const seen = new Set<string>();
+  for (const r of recs) {
+    for (const e of host.history(r)) {
+      const k = `${r}|${e.path}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(e.recorder ? e : { ...e, recorder: r });
+    }
+  }
+  return out;
+}
+
+function tgRow(host: ConsoleHost, system: string, tg: number, recorder?: string): HostTalkgroup | undefined {
+  return host.catalog().talkgroups.find(
+    (t) => t.system === system && t.talkgroup === tg && (!recorder || !t.recorder || t.recorder === recorder),
+  );
+}
+
 export function Card(p: CardProps) {
-  const { cfg, rt, meta } = p;
+  const { cfg, rt, host } = p;
   const st = useRuntime(rt);
   const skipped = useMemo(() => new Set(st.skipped), [st.skipped]);
   const scanning = isScan(cfg);
-  const fetched = useFetchedRecents(meta, cfg);
+  const recorder = cfg.talkgroups[0]?.recorder;
+  const snap = liveForCard(host, cfg);
+  const fetched = useFetchedRecents(host, cfg);
   // (`p.tick`: the connection's own list changes in place as calls conclude.)
-  const rows = useMemo(() => mergeRecents(cfg, fetched.entries, meta.history, skipped), [cfg, fetched.entries, skipped, meta.history, p.tick]);
+  const history = historyForCard(host, cfg);
+  const rows = useMemo(() => mergeRecents(cfg, fetched.entries, history, skipped), [cfg, fetched.entries, skipped, history, p.tick]);
   // A call another card plays (a card dedicated to it, or a scan card that has it): a scan card
   // leaves it out, as it won't play it; a one-talkgroup card keeps it, and says where it plays.
   const { arbiter, book } = p.shared;
   const now = performance.now();
+  const calls = snap.calls.map(asCallView);
   const elsewhere = new Map<number, string>();
   if (st.listening && !st.replaying) {
-    for (const c of meta.calls) {
-      if (matchedKey(cfg, c.systemName, c.talkgroup, callTalkgroups(c.systemName, c, book)) === null) continue;
-      const other = arbiter.playsElsewhere(cfg.id, c.id, callKeys(c.systemName, c, book), now);
+    for (const c of calls) {
+      const rec = c.recorder ?? recorder;
+      if (matchedKey(cfg, c.systemName, c.talkgroup, callTalkgroups(c.systemName, c, book, rec), rec) === null) continue;
+      const other = arbiter.playsElsewhere(cfg.id, c.id, callKeys(c.systemName, c, book, rec), now);
       if (other) elsewhere.set(c.id, arbiter.name(other));
     }
   }
-  const view = liveView(cfg, meta.calls, rows, skipped, st.listening ? st.current : null, { book, exclude: scanning ? new Set(elsewhere.keys()) : undefined });
+  // Audio-off cards must not show On Air from a shared live feed (hub) or idle noise.
+  const view = liveView(cfg, st.listening ? calls : [], rows, skipped, st.listening ? st.current : null, {
+    book,
+    exclude: scanning ? new Set(elsewhere.keys()) : undefined,
+  });
   const playsOn = view.call ? elsewhere.get(view.call.id) : undefined;
-  const name = cardName(cfg, (s, n) => tgName(meta, s, n));
-  const recording = meta.phase.phase === "running";
-  const sys = view.call?.systemName ?? view.last?.record.short_name ?? cfg.talkgroups[0]?.system ?? "";
+  const name = cardName(cfg, (s, n) => host.tgName(s, n, recorder));
+  const recording = !host.features.recordingPhase || host.phase.phase === "running";
+  const callRec = (c: CallView | null | undefined) => c?.recorder ?? recorder;
+  // Header: on the hub, the TRP instance for what's on the air (or held / last heard); else the card name.
+  // System short name sits by the LED in the display.
+  const heldParts = st.held ? splitKey(st.held) : null;
+  const headerRec =
+    callRec(view.call) ?? heldParts?.recorder ?? view.last?.recorder ?? recorder;
+  const sys =
+    view.call?.systemName ??
+    heldParts?.system ??
+    view.last?.record.short_name ??
+    cfg.talkgroups[0]?.system ??
+    "";
+  const instance =
+    host.features.multiRecorder && headerRec
+      ? host.catalog().recorders.find((r) => r.id === headerRec)?.name || headerRec
+      : "";
+  const header = instance || name;
   const color = systemColor(sys);
 
   // Playing: this card's sound is coming out of the page now (live audio from its own
@@ -77,7 +166,7 @@ export function Card(p: CardProps) {
   const playing = !!st.replaying || (st.listening && st.current !== null);
 
   // Only what needs saying: a card that is working says it by lighting up.
-  const status = !meta.connected
+  const status = !host.connected
     ? { cls: "bad", text: "No link" }
     : st.replaying
       ? { cls: "live", text: "Replay" }
@@ -87,7 +176,7 @@ export function Card(p: CardProps) {
           ? { cls: "off", text: "Not recording" }
           : null;
 
-  // Status and mode tags sit in the display's top line (the header shows the system short name).
+  // Status and mode tags sit in the display's top line (system short name is by the LED).
   const tags = (
     <>
       {status && <span class={`scan-status ${status.cls}`}>{status.text}</span>}
@@ -142,7 +231,7 @@ export function Card(p: CardProps) {
         </span>
         <span class={`led${playing ? " blink" : ""}`} style={{ background: color, color }} aria-hidden="true" />
         <span class="card-title" title={name}>
-          {sys || name}
+          {header}
         </span>
         <button class={`audio-btn${cfg.audioOn ? " on" : ""}`} aria-pressed={cfg.audioOn} onClick={p.onToggleAudio} title={cfg.audioOn ? "Stop receiving this card's audio" : "Receive and play this card's audio"}>
           {cfg.audioOn ? "🔊 On" : "🔈 Off"}
@@ -171,7 +260,7 @@ export function Card(p: CardProps) {
         </Menu>
       </header>
 
-      <Display meta={meta} cfg={cfg} view={view} st={st} scanning={scanning} tags={tags} book={book} compact={p.compact} />
+      <Display host={host} snap={snap} recorder={callRec(view.call) ?? recorder} cfg={cfg} view={view} st={st} scanning={scanning} tags={tags} book={book} compact={p.compact} />
 
       {scanning && <ScanBar rt={rt} st={st} />}
 
@@ -199,9 +288,17 @@ export function Card(p: CardProps) {
 
       {!cfg.collapsed && (
         <div class="card-extra">
-          {scanning && <SkippedChips rt={rt} st={st} meta={meta} />}
-          <Recents meta={meta} cfg={cfg} rt={rt} rows={rows} error={fetched.error} loading={fetched.loading} replaying={st.replaying} />
-          <Notes cfg={cfg} meta={meta} />
+          {scanning && <SkippedChips rt={rt} st={st} host={host} />}
+          <Recents
+            cfg={cfg}
+            rt={rt}
+            rows={rows}
+            error={fetched.error}
+            loading={fetched.loading}
+            replaying={st.replaying}
+            unitLabel={(system, unit, tag, entryRecorder) => host.unitName(system, unit, entryRecorder ?? recorder) || tag || String(unit)}
+          />
+          <Notes cfg={cfg} host={host} />
         </div>
       )}
     </section>
@@ -216,16 +313,17 @@ const panText = (pan: number) => (Math.abs(pan) < 0.02 ? "C" : pan < 0 ? `L${Mat
 // start and end: top line, a one-line name, a one-line description, and (only with a call on the
 // air) the fields, at the bottom.
 
-function Display({ meta, cfg, view, st, scanning, tags, book, compact }: { compact: boolean; book: PatchBook; meta: Recorder; cfg: CardConfig; view: ReturnType<typeof liveView>; st: ReturnType<typeof useRuntime>; scanning: boolean; tags: ComponentChildren }) {
+function Display({ host, snap, recorder, cfg, view, st, scanning, tags, book, compact }: { compact: boolean; book: PatchBook; host: ConsoleHost; snap: HostLiveSnapshot; recorder?: string; cfg: CardConfig; view: ReturnType<typeof liveView>; st: ReturnType<typeof useRuntime>; scanning: boolean; tags: ComponentChildren }) {
   const c = view.call;
-  if (c) return <OnAir book={book} meta={meta} c={c} others={view.others} playing={st.listening && st.current !== null && callKeys(c.systemName, c, book).has(st.current)} tags={tags} compact={compact} />;
+  const rec = c?.recorder ?? recorder;
+  if (c) return <OnAir book={book} host={host} snap={snap} recorder={rec} c={c} others={view.others} playing={st.listening && st.current !== null && callKeys(c.systemName, c, book, rec).has(st.current)} tags={tags} compact={compact} />;
 
-  // Nothing on the air. The system short name is in the card header; the big line is the card's
-  // title if set, else the talkgroup name (or SCANNING / HELD / … on a scan card with no title).
+  // Nothing on the air. System short name sits by the LED; the big line is the card's title if set,
+  // else the talkgroup name (or SCANNING / HELD / … on a scan card with no title).
   const last = view.last;
   const sys = last?.record.short_name ?? cfg.talkgroups[0]?.system ?? "";
   const custom = cfg.title.trim();
-  const lastText = last ? `Last heard ${timeOf(last.record.start_time_ms)}` : meta.connected ? "Waiting for a call…" : "Recorder not connected";
+  const lastText = last ? `Last heard ${timeOf(last.record.start_time_ms)}` : host.connected ? "Waiting for a call…" : "Recorder not connected";
   let label: string;
   let state: "scanning" | "held" | "off" | null = null;
   let sub: string;
@@ -235,18 +333,19 @@ function Display({ meta, cfg, view, st, scanning, tags, book, compact }: { compa
     // Custom title when idle; SCANNING / HELD / … only when there is no title.
     label = custom || scanLabel;
     state = custom ? null : scanState;
-    sub = st.held ? `On ${splitName(meta, st.held)}` : last ? `Last: ${last.record.talkgroup_tag || `TG ${last.record.talkgroup}`} · ${timeOf(last.record.start_time_ms)}` : `${cfg.talkgroups.length} talkgroups`;
+    sub = st.held ? `On ${splitName(host, st.held)}` : last ? `Last: ${last.record.talkgroup_tag || `TG ${last.record.talkgroup}`} · ${timeOf(last.record.start_time_ms)}` : `${cfg.talkgroups.length} talkgroups`;
   } else {
-    label = custom || tgName(meta, cfg.talkgroups[0].system, cfg.talkgroups[0].tg);
+    label = custom || host.tgName(cfg.talkgroups[0].system, cfg.talkgroups[0].tg, recorder);
     sub = lastText;
   }
   const color = systemColor(sys);
   if (compact) {
-    // Top line: LED + tags (system is in the header). Main line + talker/held row under it.
+    // Top line: LED + system + tags. Main line + talker/held row under it.
     return (
       <div class="scan-display compact idle">
         <div class="scan-top">
           <span class="led" style={{ background: color, color }} aria-hidden="true" />
+          {sys && <span class="scan-sys">{sys}</span>}
           <span class="spacer" />
           {tags}
         </div>
@@ -263,6 +362,7 @@ function Display({ meta, cfg, view, st, scanning, tags, book, compact }: { compa
     <div class="scan-display idle">
       <div class="scan-top">
         <span class="led" style={{ background: color, color }} aria-hidden="true" />
+        {sys && <span class="scan-sys">{sys}</span>}
         <span class="spacer" />
         {tags}
       </div>
@@ -274,16 +374,16 @@ function Display({ meta, cfg, view, st, scanning, tags, book, compact }: { compa
   );
 }
 
-function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boolean; book: PatchBook; meta: Recorder; c: CallView; others: CallView[]; playing: boolean; tags: ComponentChildren }) {
-  const info = meta.talkgroups(c.systemName).get(c.talkgroup);
+function OnAir({ host, snap, recorder, c, others, playing, tags, book, compact }: { compact: boolean; book: PatchBook; host: ConsoleHost; snap: HostLiveSnapshot; recorder?: string; c: CallView; others: CallView[]; playing: boolean; tags: ComponentChildren }) {
+  const info = tgRow(host, c.systemName, c.talkgroup, recorder);
   const sub = [info?.description, info?.tag, info?.group].filter((x, i, a) => x && a.indexOf(x) === i);
-  const elapsed = meta.status ? meta.status.nowS - c.startS : 0;
+  const elapsed = snap.nowS - c.startS;
   const locked = c.encrypted && !c.decrypted;
   // A patched call is on every talkgroup in the patch: say which, on each card it is on.
-  const tgs = [...callTalkgroups(c.systemName, c, book)].sort((a, b) => Number(b === c.talkgroup) - Number(a === c.talkgroup));
-  const patch = tgs.length > 1 ? tgs.map((t) => (t === c.talkgroup && c.alphaTag) || tgName(meta, c.systemName, t)) : null;
+  const tgs = [...callTalkgroups(c.systemName, c, book, recorder)].sort((a, b) => Number(b === c.talkgroup) - Number(a === c.talkgroup));
+  const patch = tgs.length > 1 ? tgs.map((t) => (t === c.talkgroup && c.alphaTag) || host.tgName(c.systemName, t, recorder)) : null;
   const color = systemColor(c.systemName);
-  const talker = talkerOf(meta, c);
+  const talker = hostTalker(snap, c);
   // On the air the big line is always this talkgroup (a scan card's custom title waits until idle).
   const label = c.alphaTag || info?.alphaTag || `TG ${c.talkgroup}`;
   const labelTitle = `Talkgroup ${c.talkgroup}${sub.length ? ` · ${sub.join(" · ")}` : ""}${compact ? ` · ${mhzOf(c.freqHz)}` : ""}`;
@@ -291,6 +391,7 @@ function OnAir({ meta, c, others, playing, tags, book, compact }: { compact: boo
     <div class={`scan-display${compact ? " compact" : ""}${c.emergency ? " emergency" : ""}`}>
       <div class="scan-top">
         <span class={`led${playing ? " blink" : ""}`} style={{ background: color, color }} aria-hidden="true" />
+        <span class="scan-sys">{c.systemName}</span>
         {c.emergency && <span class="badge bad">EMERG</span>}
         {locked && <span class="badge warn">Encrypted</span>}
         {c.state === "monitoring" && <span class="badge warn" title={c.reason ?? ""}>Not recorded</span>}
@@ -338,9 +439,9 @@ function Fields({ tgid, freq, length }: { tgid: number; freq: number; length: st
   );
 }
 
-const splitName = (meta: Recorder, key: string) => {
-  const { system, talkgroup } = splitKey(key);
-  return tgName(meta, system, talkgroup);
+const splitName = (host: ConsoleHost, key: string) => {
+  const { recorder, system, talkgroup } = splitKey(key);
+  return host.tgName(system, talkgroup, recorder);
 };
 
 // ── scanning controls ────────────────────────────────────────────────────────
@@ -371,15 +472,15 @@ function ScanBar({ rt, st }: { rt: CardRuntime; st: ReturnType<typeof useRuntime
 }
 
 /** The talkgroups skipped so far, each to bring back (shown when the card is expanded). */
-function SkippedChips({ rt, st, meta }: { rt: CardRuntime; st: ReturnType<typeof useRuntime>; meta: Recorder }) {
+function SkippedChips({ rt, st, host }: { rt: CardRuntime; st: ReturnType<typeof useRuntime>; host: ConsoleHost }) {
   if (st.skipped.length === 0) return null;
   return (
     <div class="chips">
       <span class="small muted">Skipped:</span>
       {st.skipped.map((k) => (
         <span class="chip skipped" key={k}>
-          {splitName(meta, k)}
-          <button title="Hear it again" aria-label={`Hear ${splitName(meta, k)} again`} onClick={() => rt.unskip(k)}>
+          {splitName(host, k)}
+          <button title="Hear it again" aria-label={`Hear ${splitName(host, k)} again`} onClick={() => rt.unskip(k)}>
             ✕
           </button>
         </span>
@@ -389,12 +490,16 @@ function SkippedChips({ rt, st, meta }: { rt: CardRuntime; st: ReturnType<typeof
 }
 
 /** What a user should know about how this card gets its audio. */
-function Notes({ cfg, meta }: { cfg: CardConfig; meta: Recorder }) {
-  const unknown = cfg.talkgroups.filter((t) => meta.connected && meta.talkgroups(t.system).size > 0 && !meta.talkgroups(t.system).has(t.tg));
+function Notes({ cfg, host }: { cfg: CardConfig; host: ConsoleHost }) {
+  const cat = host.catalog();
+  const unknown = cfg.talkgroups.filter((t) => {
+    const rows = cat.talkgroups.filter((x) => x.system === t.system && (!t.recorder || !x.recorder || x.recorder === t.recorder));
+    return host.connected && rows.length > 0 && !rows.some((x) => x.talkgroup === t.tg);
+  });
   const systems = systemsOf(cfg);
   return (
     <div class="small muted" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      {overReceives(cfg, takesFilters(meta.capabilities)) && (
+      {!host.features.multiRecorder && overReceives(cfg) && (
         <span>
           {systems.length === 1 ? `Receives every call on ${systems[0]}` : "Receives every call on every system"} and plays only this card's talkgroups.
         </span>

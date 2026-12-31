@@ -1,60 +1,62 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AudioHub } from "./audioHub.ts";
 import { PlayArbiter } from "./arbiter.ts";
 import { MAX_CARDS, newCard, newId, reorder, systemsOf, type CardConfig } from "./cards.ts";
 import { Card } from "./components/Card.tsx";
 import { CardEditor } from "./components/CardEditor.tsx";
 import { Menu } from "./components/Menu.tsx";
-import { useMeta } from "./hooks.ts";
-import { PatchBook } from "./patches.ts";
+import type { ConsoleHost } from "./host.ts";
+import { useHost } from "./hooks.ts";
+import { listenFiltersForInterest } from "./interest.ts";
 import { CardRuntime, type Shared } from "./runtime.ts";
-import { deletePreset, exportLayout, importLayout, listPresets, loadLayout, saveLayout, savePreset, type Layout, type Preset } from "./storage.ts";
-import type { ClientModule, Recorder } from "./types.ts";
+import { deletePreset, exportLayout, importLayout, listPresets, loadLayout, saveLayout, savePreset, scopedKv, type KV, type Layout, type Preset } from "./storage.ts";
 
-/** The Android app's WebView says so in its user agent, and it needs no click before it will play. */
-const IN_APP = /LiveConsoleApp\//.test(navigator.userAgent);
-
-export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
-  const tick = useMeta(meta);
-  const [layout, setLayout] = useState<Layout>(() => loadLayout(localStorage));
-  /** The user has clicked: browsers let the page make sound from then on. */
-  const [allowed, setAllowed] = useState(IN_APP);
+export function App({ host }: { host: ConsoleHost }) {
+  const tick = useHost(host);
+  const userKey = host.account?.id ?? "";
+  const kvRef = useRef<KV>(scopedKv(localStorage, host.account?.id));
+  const [layout, setLayout] = useState<Layout>(() => loadLayout(kvRef.current));
+  const [allowed, setAllowed] = useState(host.features.autoAllowAudio);
   const [editing, setEditing] = useState<CardConfig | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [presets, setPresets] = useState<Preset[]>(() => listPresets(localStorage));
+  const [presets, setPresets] = useState<Preset[]>(() => listPresets(kvRef.current));
   const runtimes = useRef(new Map<string, CardRuntime>());
-  /** Who plays each call, the patches standing, and the shared live-audio connection. */
   const shared = useRef<Shared | null>(null);
   if (!shared.current) {
-    const book = new PatchBook();
-    const idOf = (s: string) => {
-      const { systems = [], conventional = [] } = meta.config ?? {};
-      return [...systems, ...conventional].find((x) => x.shortName === s)?.id;
-    };
-    shared.current = { arbiter: new PlayArbiter(), book, hub: new AudioHub(mod, meta, idOf) };
+    shared.current = { arbiter: new PlayArbiter(), book: host.book, host };
   }
   const share = shared.current;
-  /** A card being dragged to a new place: which, and which card (and side of it) it would go beside. */
   const [drag, setDrag] = useState<{ id: string; over: string | null; side: "before" | "after" } | null>(null);
-  /** Counts changes to the patches, so that the cards ask for the audio they now need. */
-  const [patchVersion, setPatchVersion] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    kvRef.current = scopedKv(localStorage, host.account?.id);
+    setLayout(loadLayout(kvRef.current));
+    setPresets(listPresets(kvRef.current));
+    if (host.authMode === "oidc" && host.account) {
+      void fetch("/api/me/presets", { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { presets?: Preset[] } | null) => {
+          if (!data?.presets?.length) return;
+          for (const p of data.presets) savePreset(kvRef.current, p.name, p.layout as Layout);
+          setPresets(listPresets(kvRef.current));
+        })
+        .catch(() => {});
+    }
+  }, [userKey]);
 
   const runtimeFor = (cfg: CardConfig): CardRuntime => {
     let rt = runtimes.current.get(cfg.id);
     if (!rt) {
-      rt = new CardRuntime(mod, meta, cfg, share);
+      rt = new CardRuntime(cfg, share);
       runtimes.current.set(cfg.id, rt);
     }
     return rt;
   };
 
-  // The layout is kept as it changes.
   useEffect(() => {
-    if (!saveLayout(localStorage, layout)) setNotice("This browser wouldn't keep the layout (private browsing, or its storage is full). Export it to a file to keep it.");
-  }, [layout]);
+    if (!saveLayout(kvRef.current, layout)) setNotice("This browser wouldn't keep the layout (private browsing, or its storage is full). Export it to a file to keep it.");
+  }, [layout, userKey]);
 
-  // Each card's sound follows its settings; a card that's gone lets go of what it held.
   useEffect(() => {
     const ids = new Set(layout.cards.map((c) => c.id));
     for (const [id, rt] of runtimes.current) {
@@ -64,41 +66,33 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
       }
     }
     layout.cards.forEach((cfg, order) => runtimeFor(cfg).configure(cfg, { audio: allowed && cfg.audioOn, muted: layout.muted, order }));
-  }, [layout, allowed, patchVersion]);
-
-  // The patches standing on the cards' systems: the recorder sends them with each system's decoding.
-  const systems = [...new Set(layout.cards.flatMap(systemsOf))].sort();
-  const systemsKey = systems.join("\n");
-  useEffect(() => {
-    meta.subscribe(systems.map((s) => `decode:${s}`));
-    return () => meta.subscribe([]);
-  }, [systemsKey]);
-  useEffect(
-    () =>
-      meta.on("decodeDetail", (m: { system: string; patches?: Parameters<PatchBook["set"]>[1] }) => {
-        if (share.book.set(m.system, m.patches ?? [])) {
-          share.hub.refresh();
-          setPatchVersion((v) => v + 1);
-        }
-      }),
-    [],
-  );
-  // Capabilities arrive with hello: switch between a shared audio socket and one-per-card.
-  useEffect(() => meta.on("connection", () => share.hub.refresh()), []);
+    // Hub interest: metadata for active (or all) cards.
+    if (host.setInterest) {
+      const on = (c: CardConfig) => c.audioOn && allowed;
+      const cards = layout.activeOnly !== false ? layout.cards.filter(on) : layout.cards;
+      host.setInterest(listenFiltersForInterest(cards, host.book));
+    }
+    host.refreshListen();
+  }, [layout, allowed]);
 
   useEffect(
     () => () => {
       for (const rt of runtimes.current.values()) rt.dispose();
       runtimes.current.clear();
-      share.hub.dispose();
+      host.dispose();
     },
     [],
   );
 
+  // TRP: subscribe decode topics for patches on cards' systems.
+  const systemsKey = [...new Set(layout.cards.flatMap(systemsOf))].sort().join("\n");
+  useEffect(() => {
+    host.setDecodeSystems?.(systemsKey ? systemsKey.split("\n") : []);
+  }, [systemsKey]);
+
   const update = (id: string, patch: Partial<CardConfig>) => setLayout((l) => ({ ...l, cards: l.cards.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
   const allowSound = () => {
-    // (Made here, in the click: browsers only let a page start sound from one.)
-    mod.audioOut();
+    host.ensureAudio();
     setAllowed(true);
   };
 
@@ -111,8 +105,16 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
     const name = prompt("Save this layout as…", "")?.trim();
     if (!name) return;
     if (presets.some((p) => p.name === name) && !confirm(`Replace the saved layout "${name}"?`)) return;
-    if (!savePreset(localStorage, name, layout)) setNotice("This browser wouldn't keep it. Export it to a file instead.");
-    setPresets(listPresets(localStorage));
+    if (!savePreset(kvRef.current, name, layout)) setNotice("This browser wouldn't keep it. Export it to a file instead.");
+    else if (host.authMode === "oidc" && host.account) {
+      void fetch("/api/me/presets", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, layout }),
+        credentials: "same-origin",
+      }).catch(() => {});
+    }
+    setPresets(listPresets(kvRef.current));
   };
   const load = (p: Preset) => {
     if (layout.cards.length && !confirm(`Replace the cards on screen with "${p.name}"?`)) return;
@@ -131,9 +133,20 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
     replace(r.value, r.skipped ? `Loaded ${r.value.cards.length} cards; ${r.skipped} in the file couldn't be used.` : undefined);
   };
 
-  const connected = meta.connected;
-  const recording = meta.phase.phase === "running";
+  const connected = host.connected;
+  const recording = host.phase.phase === "running";
   const wantsAudio = layout.cards.some((c) => c.audioOn);
+  const statusText = !connected
+    ? host.exited
+      ? "Recorder stopped"
+      : host.features.connectedLabel
+        ? `Connecting…`
+        : "Connecting…"
+    : host.features.recordingPhase
+      ? recording
+        ? "Recording"
+        : `Recorder ${host.phase.phase}`
+      : (host.features.connectedLabel ?? "Connected");
 
   return (
     <div class="app">
@@ -141,7 +154,22 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
         <div class="brand">
           <span class="logo" aria-hidden="true" />
           <h1>Live console</h1>
-          <span class={`pill ${!connected ? "bad" : recording ? "ok" : ""}`}>{!connected ? (meta.exited ? "Recorder stopped" : "Connecting…") : recording ? "Recording" : `Recorder ${meta.phase.phase}`}</span>
+          <span class={`pill ${!connected ? "bad" : recording || !host.features.recordingPhase ? "ok" : ""}`}>{statusText}</span>
+          {host.features.showAdmin && (
+            <a class="btn ghost small" href={host.features.adminHref ?? "/admin"}>
+              Admin
+            </a>
+          )}
+          {host.authMode === "oidc" &&
+            (host.account ? (
+              <a class="btn ghost small" href="/auth/logout" title={host.account.email || host.account.name}>
+                Sign out
+              </a>
+            ) : (
+              <a class="btn ghost small" href="/auth/login">
+                Sign in
+              </a>
+            ))}
         </div>
         <div class="row">
           <button class={`btn${layout.muted ? " primary" : ""}`} aria-pressed={layout.muted} onClick={() => setLayout({ ...layout, muted: !layout.muted })} title="Silence every card without turning their audio off">
@@ -153,6 +181,16 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
                 <button role="menuitem" aria-checked={layout.compact} onClick={() => (close(), setLayout({ ...layout, compact: !layout.compact }))} title="Smaller cards, to fit more on a phone. Saved with the layout.">
                   {layout.compact ? "✓ Compact cards" : "Compact cards"}
                 </button>
+                {host.features.activeOnly && (
+                  <button
+                    role="menuitem"
+                    aria-checked={layout.activeOnly !== false}
+                    onClick={() => (close(), setLayout({ ...layout, activeOnly: layout.activeOnly === false }))}
+                    title="When on, only cards with Audio on get live calls, history and patches — saves bandwidth"
+                  >
+                    {layout.activeOnly !== false ? "✓ Active cards only" : "Active cards only"}
+                  </button>
+                )}
                 <hr />
                 <button role="menuitem" onClick={() => (close(), saveAs())} disabled={!layout.cards.length}>
                   Save this layout as…
@@ -169,8 +207,14 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
                       aria-label={`Delete ${p.name}`}
                       onClick={() => {
                         if (!confirm(`Delete the saved layout "${p.name}"?`)) return;
-                        deletePreset(localStorage, p.name);
-                        setPresets(listPresets(localStorage));
+                        deletePreset(kvRef.current, p.name);
+                        if (host.authMode === "oidc" && host.account) {
+                          void fetch(`/api/me/presets/${encodeURIComponent(p.name)}`, {
+                            method: "DELETE",
+                            credentials: "same-origin",
+                          }).catch(() => {});
+                        }
+                        setPresets(listPresets(kvRef.current));
                       }}
                     >
                       ✕
@@ -232,9 +276,17 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
           </button>
         </div>
       )}
-      {connected && !recording && (
+      {host.features.recordingPhase && connected && !recording && (
         <div class="banner subtle">
           <span>The recorder isn't recording, so there's nothing live to hear. Cards show the calls it recorded before.</span>
+        </div>
+      )}
+      {host.features.multiRecorder && connected && host.catalog().recorders.every((r) => !r.connected) && (
+        <div class="banner">
+          <span>No recorders yet. Add a Trunk Recorder Pro under Admin.</span>
+          <a class="btn primary" href={host.features.adminHref ?? "/admin"}>
+            Open Admin
+          </a>
         </div>
       )}
 
@@ -252,7 +304,7 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
               key={cfg.id}
               cfg={cfg}
               rt={runtimeFor(cfg)}
-              meta={meta}
+              host={host}
               tick={tick}
               shared={share}
               audioAllowed={allowed}
@@ -287,7 +339,7 @@ export function App({ mod, meta }: { mod: ClientModule; meta: Recorder }) {
 
       {editing && (
         <CardEditor
-          meta={meta}
+          host={host}
           initial={editing === "new" ? null : editing}
           onCancel={() => setEditing(null)}
           onSave={(cfg) => {

@@ -1,32 +1,19 @@
-// A card's sound: live audio from the page's shared AudioHub (or, on an older recorder, its own
-// socket), the scan logic that picks what plays, its volume and pan, and the replay of a recorded
-// call. The card's face (components/Card.tsx) shows what this reports and tells it what to do;
-// none of the Web Audio lives anywhere else.
-//
-//   live audio  → AudioHub → ScanController gate → LivePlayer → input gain → panner → output
-//   a recording → <audio> element ─────────────────────────────────────────────────────↗
-//
-// Turning audio off leaves the hub; when the last card leaves, the hub closes its socket. The
-// card's metadata comes from the shared `meta` connection and carries on.
+// A card's sound: live audio from the Host, the scan logic that picks what plays, its volume and
+// pan, and the replay of a recorded call. The card's face shows what this reports.
 
-import type { AudioHub } from "./audioHub.ts";
-import type { PlayArbiter } from "./arbiter.ts";
+import { PlayArbiter } from "./arbiter.ts";
 import { cardName, keyOf, listenWant, matchedKey, scanOptions, type CardConfig } from "./cards.ts";
-import { tgName } from "./format.ts";
-import { callTalkgroups, type PatchBook } from "./patches.ts";
-import { systemNameOf } from "./recorder.ts";
+import type { ConsoleHost, HostChunk, HostPlayer } from "./host.ts";
+import { callKeys, callTalkgroups, type PatchBook } from "./patches.ts";
 import { ScanController, tgKey } from "./scan.ts";
-import type { AudioChunk, CallEntry, ClientModule, LivePlayerLike, Recorder } from "./types.ts";
+import type { CallEntry } from "./types.ts";
 
 export interface RuntimeState {
-  /** Live audio is on: the hub (or this card's socket) is feeding it. */
   listening: boolean;
-  /** The talkgroup (`system:number`) that has the audio now. */
   current: string | null;
   held: string | null;
   skipped: string[];
   canHold: boolean;
-  /** The recorded call being played (its path). */
   replaying: string | null;
   replayError: string | null;
 }
@@ -34,20 +21,18 @@ export interface RuntimeState {
 export interface Levels {
   audio: boolean;
   muted: boolean;
-  /** The card's place in the layout (the first of two cards for one talkgroup plays it). */
   order: number;
 }
 
-/** What the cards of a page share: who plays each call, the patches standing, and live audio. */
+/** What the cards of a page share. */
 export interface Shared {
   arbiter: PlayArbiter;
   book: PatchBook;
-  hub: AudioHub;
+  host: ConsoleHost;
 }
 
 interface Output {
   ctx: AudioContext;
-  /** The card's volume: live audio and replays both go through it. */
   input: GainNode;
   pan: StereoPannerNode;
 }
@@ -56,7 +41,7 @@ const TICK_MS = 250;
 
 export class CardRuntime {
   private controller: ScanController;
-  private player: LivePlayerLike | null = null;
+  private player: HostPlayer | null = null;
   private out: Output | null = null;
   private el: HTMLAudioElement | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -64,11 +49,17 @@ export class CardRuntime {
   private muted = false;
   private order = 0;
   private audioOn = false;
-  state: RuntimeState = { listening: false, current: null, held: null, skipped: [], canHold: false, replaying: null, replayError: null };
+  state: RuntimeState = {
+    listening: false,
+    current: null,
+    held: null,
+    skipped: [],
+    canHold: false,
+    replaying: null,
+    replayError: null,
+  };
 
   constructor(
-    private mod: ClientModule,
-    private meta: Recorder,
     private cfg: CardConfig,
     private shared: Shared,
   ) {
@@ -81,7 +72,6 @@ export class CardRuntime {
     return () => this.listeners.delete(fn);
   }
 
-  /** The card's settings changed, or its audio was switched: make the sound match. Cheap to repeat. */
   configure(cfg: CardConfig, levels: Levels): void {
     this.cfg = cfg;
     this.muted = levels.muted;
@@ -91,21 +81,17 @@ export class CardRuntime {
     if (levels.audio && !this.audioOn) this.startAudio();
     else if (!levels.audio && this.audioOn) this.stopAudio();
     else if (this.audioOn) {
-      // (Edited while on, or patches changed: ask for what it needs now.)
-      this.shared.hub.set(this.cfg.id, () => listenWant(this.cfg, this.shared.book), (c) => this.onChunk(c));
+      this.shared.host.setListen(this.cfg.id, () => listenWant(this.cfg, this.shared.book), (c) => this.onChunk(c));
     }
     this.syncArbiter();
     this.refresh();
   }
-
-  // ── scanning ───────────────────────────────────────────────────────────────
 
   hold(on: boolean): void {
     this.controller.hold(on);
     this.refresh();
   }
 
-  /** Skip a talkgroup until the skips are cleared. Nothing is asked of the recorder. */
   skip(key: string): void {
     if (this.controller.skip(key, performance.now()).cut) this.cut();
     this.refresh();
@@ -116,15 +102,11 @@ export class CardRuntime {
     this.refresh();
   }
 
-  /** Hear every skipped talkgroup again. */
   clearSkips(): void {
     this.controller.clearSkips();
     this.refresh();
   }
 
-  // ── recorded calls ─────────────────────────────────────────────────────────
-
-  /** Play a recorded call through this card's volume and pan (live audio waits while it does); again: stop. */
   replay(entry: CallEntry): void {
     if (this.state.replaying === entry.path) return this.stopReplay();
     const out = this.ensureOutput();
@@ -136,7 +118,7 @@ export class CardRuntime {
       el.onerror = () => this.endReplay("That recording can't be played (its audio may be gone).");
     }
     this.cut();
-    this.el.src = this.meta.callUrl(entry, "m4a");
+    this.el.src = this.shared.host.callUrl(entry, this.shared.host.features.multiRecorder ? "wav" : "m4a");
     this.set({ replaying: entry.path, replayError: null });
     this.el.play().catch((e: unknown) => {
       if (e instanceof DOMException && e.name === "AbortError") return;
@@ -154,8 +136,6 @@ export class CardRuntime {
     this.set({ replaying: null, replayError: error });
   }
 
-  // ── levels ─────────────────────────────────────────────────────────────────
-
   private applyLevels(): void {
     const o = this.out;
     if (!o) return;
@@ -166,7 +146,10 @@ export class CardRuntime {
 
   private ensureOutput(): Output {
     if (this.out) return this.out;
-    const ctx = this.mod.audioOut();
+    this.shared.host.ensureAudio();
+    const ctx = (globalThis as unknown as { __liveconsoleAudioCtx?: AudioContext }).__liveconsoleAudioCtx;
+    if (!ctx) throw new Error("host.ensureAudio did not provide an AudioContext");
+    if (ctx.state === "suspended") void ctx.resume();
     const input = ctx.createGain();
     const pan = ctx.createStereoPanner();
     input.connect(pan).connect(ctx.destination);
@@ -175,14 +158,11 @@ export class CardRuntime {
     return this.out;
   }
 
-  // ── live audio ─────────────────────────────────────────────────────────────
-
   private startAudio(): void {
     const out = this.ensureOutput();
-    this.player = new this.mod.LivePlayer({ followCall: false, output: out.input });
-    void this.player.resume().catch(() => {});
+    this.player = this.shared.host.createPlayer(out.input);
     this.audioOn = true;
-    this.shared.hub.set(this.cfg.id, () => listenWant(this.cfg, this.shared.book), (c) => this.onChunk(c));
+    this.shared.host.setListen(this.cfg.id, () => listenWant(this.cfg, this.shared.book), (c) => this.onChunk(c));
     this.timer = setInterval(() => {
       this.controller.tick(performance.now());
       this.refresh();
@@ -191,7 +171,7 @@ export class CardRuntime {
   }
 
   private stopAudio(): void {
-    this.shared.hub.remove(this.cfg.id);
+    this.shared.host.removeListen(this.cfg.id);
     this.audioOn = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
@@ -202,19 +182,16 @@ export class CardRuntime {
     this.refresh();
   }
 
-  private onChunk(chunk: AudioChunk): void {
+  private onChunk(chunk: HostChunk): void {
     if (!this.player || this.state.replaying) return;
-    const system = systemNameOf(this.meta, chunk.system);
-    if (!system) return;
     const now = performance.now();
-    // The call's talkgroups: its own, and those patched with it (the recorder lists them on the
-    // call, and says which patches stand). A patched call is for this card if any is its own.
-    const call = this.meta.calls.find((c) => c.id === chunk.callId);
-    const tgs = callTalkgroups(system, { talkgroup: chunk.talkgroup, patched: call?.patched }, this.shared.book);
-    const key = matchedKey(this.cfg, system, chunk.talkgroup, tgs);
+    const recorder = chunk.recorder ?? this.cfg.talkgroups[0]?.recorder;
+    const live = this.shared.host.live(recorder);
+    const call = live.calls.find((c) => c.id === chunk.callId);
+    const tgs = callTalkgroups(chunk.system, { talkgroup: chunk.talkgroup, patched: call?.patched }, this.shared.book, recorder);
+    const key = matchedKey(this.cfg, chunk.system, chunk.talkgroup, tgs, recorder);
     if (key === null) return;
-    // Heard once: if another card plays this call, leave it to that card.
-    const keys = new Set([...tgs].map((t) => tgKey(system, t)));
+    const keys = callKeys(chunk.system, { talkgroup: chunk.talkgroup, patched: call?.patched }, this.shared.book, recorder);
     if (this.shared.arbiter.playsElsewhere(this.cfg.id, chunk.callId, keys, now) !== null) {
       if (this.controller.release(key, now).cut) this.cut();
       this.refresh();
@@ -224,19 +201,17 @@ export class CardRuntime {
     if (d.cut) this.cut();
     if (d.play) {
       this.shared.arbiter.claim(this.cfg.id, chunk.callId, now);
+      // Mute = gain 0, still schedule (0.1.4); levels already applied.
       this.player.play(chunk);
     }
     this.refresh();
   }
 
-  /** Throw away what's queued to play (another call takes over, or the call is skipped). */
   private cut(): void {
     if (!this.player) return;
     this.player.stop();
     void this.player.resume().catch(() => {});
   }
-
-  // ── state ──────────────────────────────────────────────────────────────────
 
   private refresh(): void {
     const c = this.controller;
@@ -245,25 +220,26 @@ export class CardRuntime {
 
   private set(patch: Partial<RuntimeState>): void {
     const next = { ...this.state, ...patch };
-    const same = (Object.keys(next) as (keyof RuntimeState)[]).every((k) => (Array.isArray(next[k]) ? JSON.stringify(next[k]) === JSON.stringify(this.state[k]) : next[k] === this.state[k]));
+    const same = (Object.keys(next) as (keyof RuntimeState)[]).every((k) =>
+      Array.isArray(next[k]) ? JSON.stringify(next[k]) === JSON.stringify(this.state[k]) : next[k] === this.state[k],
+    );
     if (same) return;
     this.state = next;
     this.syncArbiter();
     for (const l of this.listeners) l();
   }
 
-  /** Tell the other cards what this one is, so that a call is played by one of them. */
   private syncArbiter(): void {
     const c = this.cfg;
+    const rec = c.talkgroups[0]?.recorder;
     this.shared.arbiter.update(c.id, {
-      name: cardName(c, (s, n) => tgName(this.meta, s, n)),
+      name: cardName(c, (s, n) => this.shared.host.tgName(s, n, rec)),
       order: this.order,
       single: c.mode === "single" && c.talkgroups[0] ? keyOf(c.talkgroups[0]) : null,
       live: this.state.listening && !this.state.replaying,
     });
   }
 
-  /** The card is gone: stop everything it holds. */
   dispose(): void {
     this.stopAudio();
     this.shared.arbiter.remove(this.cfg.id);
@@ -278,3 +254,5 @@ export class CardRuntime {
     this.listeners.clear();
   }
 }
+
+export { tgKey };
