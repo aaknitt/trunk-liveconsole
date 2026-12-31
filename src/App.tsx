@@ -160,6 +160,11 @@ export function App({ host }: { host: ConsoleHost }) {
               Admin
             </a>
           )}
+          {host.features.docsHref && (
+            <a class="btn ghost small" href={host.features.docsHref}>
+              Setup
+            </a>
+          )}
           {host.authMode === "oidc" &&
             (host.account ? (
               <a class="btn ghost small" href="/auth/logout" title={host.account.email || host.account.name}>

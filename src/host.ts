@@ -21,6 +21,8 @@ export interface HostFeatures {
   /** Status pill label when connected (default "Recording" / phase). */
   connectedLabel?: string;
   adminHref?: string;
+  /** Optional Setup / docs link next to Admin (hub). */
+  docsHref?: string;
 }
 
 /** Signed-in hub user (absent on TRP / auth-off). */
